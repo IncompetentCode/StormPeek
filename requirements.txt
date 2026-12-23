@@ -1,0 +1,2 @@
+heroprotocol>=2.55.4
+mpyq>=0.2.5
