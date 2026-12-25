@@ -218,7 +218,7 @@ def test_page(port):
             check('scoreboard renders',
                   bool(wait_for(
                       lambda: page.evaluate(
-                          "document.querySelectorAll('.toggle').length "
+                          "document.querySelectorAll('table.score .hero').length "
                           '> 0'), 40)))
 
             order = page.evaluate(
@@ -232,16 +232,22 @@ def test_page(port):
                   return names.join('|');
                 })()
                 """)
-            check('Last and Open sit before a separator and credits',
+            check('Last and Open sit before Color, help, and Credits',
                   order.index('btn-last') < order.index('btn-open')
                   and order.index('btn-open') < order.index('hdrsep')
-                  and order.index('hdrsep') < order.index('colorbtn'),
+                  and order.index('hdrsep') < order.index('colorbtn')
+                  and order.index('colorbtn') < order.index('help-wrap')
+                  and order.index('help-wrap') < order.index('creditsbtn'),
                   order)
             check('Last is highlighted by default',
                   'on' in page.evaluate(
                       "document.getElementById('btn-last').className")
                   and 'on' not in page.evaluate(
                       "document.getElementById('btn-open').className"))
+            check('Last heading names the newest replay',
+                  page.evaluate(
+                      "document.getElementById('game-heading').textContent")
+                  == 'Most recent game')
 
             latest_map = get_state(port)['match']['map']
 
@@ -355,6 +361,10 @@ def test_page(port):
                       and 'on' not in page.evaluate(
                           "document.getElementById('btn-last').className"),
                       5)))
+            check('Open heading names the selected replay',
+                  page.evaluate(
+                      "document.getElementById('game-heading').textContent")
+                  == 'Selected replay')
 
             # Last returns to following the newest replay.
             page.click('#btn-last')
@@ -371,6 +381,10 @@ def test_page(port):
                       lambda: 'on' in page.evaluate(
                           "document.getElementById('btn-last').className"),
                       8)))
+            check('Last heading returns to the newest replay',
+                  page.evaluate(
+                      "document.getElementById('game-heading').textContent")
+                  == 'Most recent game')
 
             check('page loaded without script errors',
                   not errors, '; '.join(errors[:3]))

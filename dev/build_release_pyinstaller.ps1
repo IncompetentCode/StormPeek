@@ -12,6 +12,12 @@ $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root '.venv\Scripts\python.exe'
 $hpv = & $py -c "import heroprotocol.versions, os; print(os.path.dirname(heroprotocol.versions.__file__))"
 
+# Rebuild the helper so the bundled binary includes party values.
+& dotnet build "$root\tools\TagDump\TagDump.csproj" -c Release --nologo
+if ($LASTEXITCODE -ne 0) {
+    throw "tag helper build failed with exit code $LASTEXITCODE"
+}
+
 $stage = Join-Path $root 'build\protoset'
 Remove-Item $stage -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Path $stage | Out-Null
@@ -31,15 +37,24 @@ for f in os.listdir(vp):
     --add-data "$stage;heroprotocol/versions" `
     --add-data "$root\assets\fonts;assets/fonts" `
     --add-data "$root\assets\hero_portraits;assets/hero_portraits" `
+    --add-data "$root\assets\talent_icons;assets/talent_icons" `
     --add-data "$root\assets\emoji;assets/emoji" `
+    --add-data "$root\assets\audio;assets/audio" `
     --add-data "$root\assets\talent_names.json;assets/." `
     --add-data "$root\assets\talent_icons.json;assets/." `
     --add-data "$root\assets\talent_desc.json;assets/." `
+    --add-data "$root\assets\skin_names.json;assets/." `
     --add-data "$root\assets\app_icon.ico;assets/." `
     --add-data "$root\assets\app_icon.png;assets/." `
+    --add-data "$root\assets\gall_wow.png;assets/." `
     --add-data "$root\tools\TagDump\bin\Release\net10.0;tools/TagDump/bin/Release/net10.0" `
     --hidden-import six `
+    --hidden-import audio_metadata `
     --hidden-import heroprotocol.decoders `
     "$root\hots.py"
 
-Write-Output "release built at $root\dist-pyinstaller\StormPeek\StormPeek.exe"
+$dist = Join-Path $root 'dist-pyinstaller\StormPeek'
+Copy-Item "$root\LICENSE" "$dist\LICENSE"
+Copy-Item "$root\THIRD_PARTY_NOTICES.md" "$dist\THIRD_PARTY_NOTICES.md"
+
+Write-Output "release built at $dist\StormPeek.exe"

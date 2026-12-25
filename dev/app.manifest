@@ -1,12 +1,10 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<!-- One manifest for both release exes. The loader embeds it through
-     dev/boot.rc; the build replaces the manifest Nuitka embeds by default
-     in the app exe with this file. The identity version must stay in sync
-     with the version info in dev/boot.rc and the Nuitka options in
-     dev/build_release.ps1. asInvoker matches the app, system DPI
-     awareness matches the SetProcessDPIAware call pywebview makes at
-     startup, and long paths and common controls v6 follow the Nuitka
-     default. -->
+<!-- Manifest for the Nuitka release executable. The build replaces the
+     default manifest Nuitka embeds with this file. The identity version
+     must stay in sync with the Nuitka options in
+     dev/build_release.ps1. asInvoker matches the app, system DPI awareness
+     matches the SetProcessDPIAware call pywebview makes at startup, and
+     long paths and common controls v6 follow the Nuitka default. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
   <assemblyIdentity type="win32" name="StormPeek" version="0.1.0.0" processorArchitecture="amd64"/>
   <dependency>

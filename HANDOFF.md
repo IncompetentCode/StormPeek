@@ -1,31 +1,40 @@
 # StormPeek handoff state
 
 Snapshot of what works, what was tried, what is known to be fragile, and
-what is left open. Updated through the Nuitka release switch, the single-exe
-loader layout, and the single-instance, startup-logging and console-suppression
-work.
+what is left open. Updated through the direct Nuitka release layout, and the
+single-instance, startup-logging and console-suppression work.
 
 ## Verified working
 
 - Replay chat extraction, both teams, from any replay folder. Merged from
   the two chat streams with dedupe; 2000+ local replays parsed with zero
   failures in a full batch run.
-- BattleTag extraction per replay through the .NET helper; cached.
+- BattleTag and party extraction per replay through the .NET helper;
+  cached. Party badges use `StormPlayer.PartyValue` from
+  `replay.server.battlelobby`. The tag cache is versioned, and cached match
+  decodes refresh the party overlay so older caches gain the missing data.
 - Local win-rate collection was removed by decision; the per-match Win/Loss
   chip comes from each replay's own result field.
 - Final scoreboard numbers per player from `SScoreResultEvent` tracks,
-  cached per replay in `data/scorestats.json`: kills, takedowns, deaths,
-  experience, hero damage, siege damage, healing, shielding, time spent
-  dead. Per-team experience breakdown from `EndOfGameXPBreakdown`
+  cached per replay in `data/scorestats.json`: kills, longest kill streak
+  (⚔), takedowns, deaths, experience, hero damage, siege damage, damage
+  taken, healing, shielding, time spent dead, time on fire, CC applied, and
+  stun/root/silence CC breakdown. Time on fire is the player's own
+  performance-based On Fire portrait-flame duration, not fire applied to
+  enemies. Dead, fire, and CC values are displayed as M:SS. The CC hover
+  also notes that slows and stasis are included in the aggregate total.
+  Per-team experience breakdown from `EndOfGameXPBreakdown`
   (fixed-point by 4096, emitted once per player but identical within a
   team; its sum equals the MetaExperience track). Battle tags copy to the
   clipboard on click.
-- Talent choices per player from `TalentChosen` stat events, humanised
-  from internal ids, shown in the details vignette.
+- Talent choices per player from `TalentChosen` stat events, with display
+  names resolved from the current talent catalog.
 - Player index alignment for both, via `SPlayerSetupEvent`, cross-checked
   against hero deaths counted from unit events on a real match.
 - Clickable portraits opening the player's Heroes Profile page via the
   site's own route, Player/<battletag>/<blizz_id>/<region>.
+- Hero names open the Talents vignette directly; the score table has no
+  separate Talents column.
 - Details vignette: overlay panel with only the talent choices, survives
   auto-refresh, closes on backdrop or link.
 - Vignette controller: one overlay element driven by `vigMode` and
@@ -51,24 +60,37 @@ work.
   win/loss chips, takedowns, level and kills), talents drill-down, color
   coded replay chat,
   local hero portraits, auto port selection with `data/dashboard_port.txt`. The
-  healing columns follow the game's split: HEAL is the Healing track (to
-  allies) and SELF is the SelfHealing track; protection given to allies is
-  still read but not shown. The recording player's row gets a single
-  outline around the whole row. The battle tag is shown as its numeric
+  healing columns follow the game's split: 💉 is the direct Healing track
+  (to allies) and 🤳 is the direct SelfHealing track. SelfHealing is the
+  game's self-healing/self-shielding score, so it can be nonzero without an
+  explicit self-healing talent. ProtectionGivenToAllies is read separately
+  as allied shielding and is not added to either displayed value. The
+  recording player's row gets a single outline around the whole row. The battle tag is shown as its numeric
   suffix only. The talents vignette labels each talent with the level it was
   taken at (1, 4, 7, 10, 13, 16, 20), derived from the chronological
   TalentChosen order. It is a larger table showing level, icon and name;
-  icons and descriptions are fetched from the heroes-talents repository and
-  cached under `data/talent_icons/` (gitignored). The score table includes a
-  mercenary camps column; end-of-match awards appear as badges next to the
-  hero name with a hover description; the experience Diff column shows the
-  signed difference with the percentage and colour.
+  names and descriptions come from current heroes-assets data. Icons are
+  bundled as WebP files under `assets/talent_icons/` and served locally.
+  The score table includes mercenary camps (🙇‍♂️), damage taken (🛡), and
+  longest-kill-streak (⚔) columns. The shield column is the direct
+  DamageTaken track and appears after SIEGE. Column headers have hover
+  descriptions and sort instructions. Native WebView2 validation at the
+  app's 1280×720 window request produced a 1266×683 viewport at DPR 1.25
+  with no document, body, stage, or scoreboard overflow.
+  Group and end-of-match award badges appear on the player/battle-tag line
+  with hover descriptions. The local Nexus Compendium catalog shows full
+  skin and tint display names next to the hero name, with the raw replay ID
+  in the tooltip. Unknown IDs fall back to the raw text; no skin image is
+  loaded. The experience Diff column shows the signed difference
+  with the percentage and colour.
 - Replay picker: the header carries Last and Open buttons left of the
   separator and credits. Last (the default) follows the newest replay and
   is highlighted while active. Open stops the watch loop for the newest
   replay and opens a native file dialog at the folder holding the newest
   replay; the picked file is pinned and shown, cancelling leaves the view
-  frozen, and Last resumes following. The mode travels in the state as
+  frozen, and Last resumes following. The left heading changes between
+  Most recent game in Last mode and Selected replay in Open mode. The mode
+  travels in the state as
   'mode' and 'pinned_name', and /api/mode carries the same switch as the
   js api so a plain browser page can drive it. webui.run honors HOTS_PORT
   so a second instance can run beside a live one.
@@ -77,19 +99,26 @@ work.
   The text, JSON, CSV and filter modes and the Tkinter watch window were
   removed as redundant with the UI.
 - Header carries the app icon left of the title and a credits button; the
-  credits vignette is a centered card listing the author (Sheena, linked to
-  her Heroes Profile), the shout-outs, and the build tools as links to their
-  project pages.
+  credits vignette is a centered card with a large Metronics StormPeek banner
+  below the Gall Cool emoji. It lists the author (Sheena, linked to her Heroes
+  Profile), the shout-outs, and build tools as links to their project pages,
+  including Mistral 5 Nano and Pi. Its Close control is a prominent button.
+- The header Gall Cool emoji toggles to Gall Wow and plays the bundled
+  `my_hero_of_the_storm.opus` Easter egg. A second click restores Gall Cool,
+  pauses the music, and resets it to the beginning. The audio is served from
+  `assets/audio/`; there is no runtime dependency on `Z:`. The popup includes
+  a small 24-second looping title banner below the volume slider, with the
+  same 64 px width so the controls stay aligned. The local
+  metadata endpoint reads ID3 titles and Opus TITLE comments from bundled
+  audio only. The current Opus tag is `My Hero of the Storm ♥`.
 - New replay data fades in over the main content when a different match is
-  rendered. While a replay decodes, the loading dimmer and the ghost emoji
-  cover the view and the status line names the file, in Last and Open modes
-  alike; a pinned replay is already complete, so the file-changed branch
-  never runs and the phase is set at the start of the decode instead. A
-  mode change wakes the watcher loop and the page re-polls as soon as the
-  switch call returns, so the indicator shows without waiting out the poll
-  interval or the stability sleep. While loading, the status chip sits
-  centred below the ghost emoji; in other phases it stays in the top-right
-  corner.
+  rendered. While a replay decodes or a cached match is being prepared,
+  the loading dimmer and ghost emoji cover the view and the status line
+  names the file. Both Last and Open mode changes enter the loading phase
+  immediately. The page re-polls as soon as the switch call returns, so
+  the indicator shows without waiting out the poll interval or stability
+  sleep. While loading, the status chip sits centred below the ghost
+  emoji; in other phases it stays in the top-right corner.
 
 ## Runtime and packaging
 
@@ -113,24 +142,17 @@ work.
   standard title bar. Teardown (stop watcher, shut server) runs in a finally
   on window close.
 - The release is a Nuitka standalone build by `dev/build_release.ps1`.
-  The root `dist/StormPeek/StormPeek.exe` is a small loader (`dev/boot.c`);
-  the real executable and its support files, including the assets, talent
-  tables, pywebview js and dll files and the .NET tag helper, are in
-  `dist/StormPeek/app/`. The loader exists because the OS resolves the
-  app's python312.dll import from the executable's own directory before
-  any code runs, and that DLL must not sit in the release root. Nuitka won
-  the switch over PyInstaller on VirusTotal: the PyInstaller onedir build
-  flagged three engines, the Nuitka build is clean. The PyInstaller build
-  is kept in `dev/build_release_pyinstaller.ps1` and publishes to
-  `dist-pyinstaller`.
-- Both exes carry version info 0.1.0.0 and one shared manifest,
-  `dev/app.manifest`: asInvoker, system DPI aware, long path aware and
-  common controls v6. Nuitka fills the app exe's version info from build
-  flags; `dev/boot.rc` gives the loader the same version info and the
-  manifest; the build replaces the default manifest Nuitka embeds in the
-  app exe with the shared one through mt.exe. The manifest identity
-  version, the VERSIONINFO in `dev/boot.rc` and the Nuitka version options
-  must be bumped together.
+  `dist/StormPeek/StormPeek.exe` is the Nuitka executable, with its DLLs and
+  support files beside it. No separate C++ loader is used. The release
+  bundles the assets, talent tables, pywebview files, protocol sources, and
+  .NET tag helper. The PyInstaller fallback remains in
+  `dev/build_release_pyinstaller.ps1` and publishes to `dist-pyinstaller`.
+- The release executable carries version info 0.1.0.0 and the shared
+  manifest `dev/app.manifest`: asInvoker, system DPI aware, long path aware,
+  and common controls v6. Nuitka fills the version info from build flags;
+  the build replaces the default manifest with the shared one through
+  mt.exe. The manifest identity version and Nuitka version options must be
+  bumped together.
 
 ## Deliberate choices worth keeping
 
@@ -140,6 +162,10 @@ work.
   match from the screen was hit-or-miss and pressing Tab mid-match was not
   acceptable. Do not reintroduce it without asking.
 - Portraits local, network fetch only in `dev/fetch_heroes.py`.
+- Talent icons are local WebP assets. `dev/fetch_talent_names.py` rebuilds
+  them from heroes-assets with Pillow; the dashboard does not download them.
+- Skin names are local JSON. `dev/fetch_skin_names.py` rebuilds the catalog
+  from Nexus Compendium; the dashboard does not call the network at runtime.
 - Heroes Profile fetch fails closed instead of blocking the UI.
 - The no-window (headless) mode was removed by owner decision: the window is
   the thing under test, so the server and watcher live and die with it and
@@ -154,14 +180,23 @@ work.
 
 ## Known fragile points
 
+- Skin names come from `assets/skin_names.json`, built by
+  `dev/fetch_skin_names.py` from Nexus Compendium's public skin pages.
+  This is a third-party catalog, not a Blizzard API. Unknown or removed
+  IDs fall back to the raw `m_skin` identifier. `Random` and missing values
+  are omitted because they do not identify a skin.
 - Talent names come from `assets/talent_names.json`, the real id -> display name
-  table built by `dev/fetch_talent_names.py` from the heroes-talents repository
-  (talentTreeId -> name). The HERO_ID_ALIASES and prefix-stripping in
-  `hots.py` are only a fallback for ids missing from the table.
-- `kills` maps to the SoloKill track (the in-game Kills column, confirmed)
-  and `shielding` to ProtectionGivenToAllies. The healing column is the sum
-  of the Healing and SelfHealing tracks. Adjust `SCORE_STATUSES` in
-  `hots.py` if any mapping proves wrong.
+  table built by `dev/fetch_talent_names.py` from current heroes-assets data
+  (talentId and linkId -> name, icon, and description). It contains the current
+  live catalog only. The HERO_ID_ALIASES and prefix-stripping in `hots.py` are
+  only a fallback for ids missing from the table.
+- `kills` maps to the SoloKill track (the in-game Kills column, confirmed),
+  `highest_kill_streak` maps to HighestKillStreak, `damage_taken` maps to the
+  direct DamageTaken track, and `shielding` maps to ProtectionGivenToAllies.
+  `self_healing` maps to SelfHealing and includes the game's self-shielding
+  score. `shielding` maps separately to ProtectionGivenToAllies. Do not add
+  those tracks: allied shielding is not self-healing, and scoring quirks can
+  attribute related effects to more than one track.
 - The Heroes Profile link uses the site's route table
   (`Player/{battletag}/{blizz_id}/{region}` from routes/web.php in the
   open-source repo), with tag, toon id and toon region from the replay.
@@ -216,31 +251,58 @@ work.
 - `hots.py` replay parsing, command line modes, `imp` shim, caches,
   `read_match_stats` for scoreboard numbers and talent picks.
 - `webui.py` dashboard server, page, watcher threads.
+- `audio_metadata.py` standard-library ID3 and Opus track-title reader.
 - `dev/heroesprofile.py` Cloudflare-blocked profile fetch, fails closed.
 - `heroassets.py` local portrait lookup; `dev/fetch_heroes.py` downloads them.
-- `dev/fetch_talent_names.py` builds `assets/talent_names.json`, `assets/talent_icons.json`
-  and `assets/talent_desc.json`, the real talent id -> name / icon / description
-  tables from the heroes-talents repository.
+- `dev/fetch_talent_names.py` builds `assets/talent_names.json`,
+  `assets/talent_icons.json` and `assets/talent_desc.json` from current
+  heroes-assets data. It also crops the WebP sheets into
+  `assets/talent_icons/`; Pillow is required for that update.
+- `dev/fetch_skin_names.py` builds `assets/skin_names.json` from the
+  Nexus Compendium skin and tint pages. The dashboard embeds this local
+  catalog and retains raw IDs as a fallback.
 - `tools/TagDump` .NET helper reading `replay.server.battlelobby`.
-- `dev/build_release.ps1` builds the Nuitka release into `dist/StormPeek`:
-  the root exe is a loader compiled from `dev/boot.c`, and the Nuitka build
-  goes into `dist/StormPeek/app/`. `dev/build_release_pyinstaller.ps1` is
-  the fallback build into `dist-pyinstaller`. `dev/app.manifest` is the
-  shared manifest and `dev/boot.rc` holds the loader icon, the manifest
-  include and the loader version info. `assets/app_icon.ico` /
-  `.png` are the Heroes-of-the-Storm shield with the eye over its center.
+- `dev/build_release.ps1` builds the Nuitka release directly into
+  `dist/StormPeek`. `dev/build_release_pyinstaller.ps1` is the fallback
+  build into `dist-pyinstaller`. `dev/app.manifest` is the shared manifest.
+  `assets/app_icon.ico` / `.png` use the `gall_cool` emoji (`:gallcool:`)
+  from the live `heroes-assets` `GallEmoticonPack2` sheet.
 - `setup.py` installs, syncs protocols, builds helper, fetches portraits.
 - `dev/live_probe.py` diagnostic that proved nothing writes mid-match.
-- `assets/` fonts, portraits, emoji and talent tables (committed).
-- `data/` writable caches and the talent icon download cache (ignored).
+- `assets/` fonts, portraits, emoji, audio, talent tables, and WebP talent
+  icons (committed). The MP3 files in `assets/audio/` play when
+  **MEDICARE4ALL** or **DinoWitLaser** is clicked in the credits page.
+  `assets/gall_wow.png` is the `gall_surprised` (`:gallwow:`) image, and
+  `assets/audio/my_hero_of_the_storm.opus` is the header Easter-egg track.
+  While that track plays, a wide pastel visualizer with 40 logarithmically
+  spaced bands and a volume slider appears left of **Last**. A 4096-point
+  FFT feeds per-band recent-range calibration in the dB domain. Each band
+  tracks its own floor and ceiling, keeps 3 dB of peak headroom, and gently
+  recenters sustained levels so loud passages do not pin the display at 1.0.
+  The popup overlays the header without changing its height. It fades out
+  when playback stops, and the icon has no hover title.
+- `data/` writable replay and dashboard caches (ignored).
 - `dev/test_single_instance.py` checks the raise-on-relaunch behaviour and
   its fallbacks; it opens real windows briefly.
 - `dev/test_terminate_previous.py` checks the single-instance command-line
   guard and the replacement flow; it opens real windows briefly.
 - `dev/test_startup_errors.py` checks the top-level failure handler and the
   failure flow end to end; it opens real windows briefly.
-- `dev/test_vignette.py` drives every vignette path in Chromium through
-  Playwright and asserts the vignette state after each step.
+- `dev/test_vignette.py` drives every vignette path and the music popup in
+  Chromium through Playwright and asserts the state after each step.
+- `dev/test_credits.py` checks the credits banner, bundled assets, new credit
+  links, close-button styling, and viewport fit without starting a dashboard.
+- `dev/test_music_track.py` checks ID3 and Opus metadata, the isolated local
+  endpoint, the scrolling title banner, and playback layout without starting
+  the normal dashboard.
+- `dev/test_kill_streak.py` checks the HighestKillStreak mapping, the ⚔
+  column, sorting, tooltips, and cached-row refresh.
+- `dev/test_damage_taken.py` checks the DamageTaken mapping, cache refresh,
+  emoji column placement, values, tooltips, sorting, table width, and the
+  self-healing/shielding tooltip.
+- `dev/test_skin_names.py` checks local display-name lookup, variant and
+  fallback text, badge placement, and browser layout without starting a
+  dashboard.
 - `dev/test_replay_picker.py` checks the Last and Open header buttons end
   to end, including cancelling and confirming the native dialog through
   Win32 messages; it opens real windows briefly.
@@ -266,8 +328,7 @@ work.
 5. Click a portrait: a Heroes Profile tab opens for that BattleTag.
 6. `python hots.py <replay-folder>` opens the dashboard for that folder.
 7. The header shows the app icon left of the title; the credits button
-   opens a centered credits card that closes on its backdrop or the close
-   link.
+   opens a centered credits card that closes on its backdrop or Close button.
 8. The header shows Last and Open left of the separator, with Last
    highlighted. Click Open and cancel the dialog: the view stays. Pick an
    older replay: the table shows it. Click Last: the newest replay
@@ -278,3 +339,7 @@ Automated checks live in `dev/`: `test_single_instance.py`,
 and `test_replay_picker.py` each open real windows briefly and exit nonzero
 on failure;
 `probe_consoles.py` checks that a launch shows no console windows.
+`test_credits.py`, `test_music_track.py`, `test_skin_names.py`,
+`test_kill_streak.py`, `test_damage_taken.py`, `test_mode_loading.py`, and
+`test_party_indicator.py` use direct browser pages and do not start a
+dashboard.

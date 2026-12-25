@@ -1,41 +1,178 @@
-"""Build a local talent id -> real display name table.
+"""Build current talent tables and local WebP icons from heroes-assets.
 
-The Heroes of the Storm replays store talent choices as internal ids such
-as "WitchDoctorWidowmakers". The heroes-talents repository publishes, per
-hero, a JSON file whose talents carry "talentTreeId" (the exact id used in
-replays) and "name" (the real display name). This script downloads those
-files and writes a merged mapping to talent_names.json so the dashboard can
-show real names instead of humanised ids.
+The current Heroes of the Storm data supplies replay talent IDs, names,
+descriptions, and icon locations. Icons are cropped from the WebP sheets and
+stored in assets/talent_icons so the dashboard does not download images.
 
-Run it once (and again after new heroes release):
+Run after a game update:
 
-    python fetch_talent_names.py
+    python dev/fetch_talent_names.py --force
 """
 
+import concurrent.futures
+import html
+import io
 import json
+import math
 import os
+import re
+import shutil
 import sys
+import tempfile
 import urllib.request
 
-REPO = 'heroespatchnotes/heroes-talents'
-RAW = 'https://raw.githubusercontent.com/%s/master/hero/' % REPO
-API = ('https://api.github.com/repos/%s/contents/hero' % REPO)
+from PIL import Image
+
+REPO = 'myrddraall/heroes-assets'
+RAW = 'https://raw.githubusercontent.com/%s/main/' % REPO
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'talent_names.json')
-ICONS_OUT = os.path.join(ROOT, 'talent_icons.json')
-DESC_OUT = os.path.join(ROOT, 'talent_desc.json')
+ASSET_DIR = os.path.join(ROOT, 'assets')
+OUT = os.path.join(ASSET_DIR, 'talent_names.json')
+ICONS_OUT = os.path.join(ASSET_DIR, 'talent_icons.json')
+DESC_OUT = os.path.join(ASSET_DIR, 'talent_desc.json')
+ICON_DIR = os.path.join(ASSET_DIR, 'talent_icons')
 
 
-def _get(url):
-    req = urllib.request.Request(url, headers={'User-Agent': 'HotsSpy'})
-    with urllib.request.urlopen(req, timeout=30) as resp:
+def _get_bytes(path):
+    req = urllib.request.Request(RAW + path, headers={'User-Agent': 'HotsSpy'})
+    with urllib.request.urlopen(req, timeout=60) as resp:
         return resp.read()
 
 
-def hero_short_names():
-    listing = json.loads(_get(API))
-    return sorted(row['name'][:-5] for row in listing
-                  if row.get('name', '').endswith('.json'))
+def _get_json(path):
+    return json.loads(_get_bytes(path))
+
+
+def _clean_description(value):
+    if not value:
+        return ''
+
+    def scaling(match):
+        try:
+            percent = float(match.group(1)) * 100
+        except ValueError:
+            return ''
+        if not math.isfinite(percent):
+            return ''
+        percent = round(percent, 6)
+        sign = '+' if percent >= 0 else ''
+        return ' (%s%s%% per level)' % (sign, format(percent, 'g'))
+
+    value = re.sub(r'~~([^~]+)~~', scaling, value)
+    value = re.sub(r'<n\s*/>', ' ', value, flags=re.I)
+    value = re.sub(r'<img\b[^>]*>', '', value, flags=re.I)
+    value = re.sub(r'<[^>]+>', '', value)
+    value = html.unescape(value)
+    return re.sub(r'\s+', ' ', value).strip()
+
+
+def _fetch_hero(hero_id):
+    try:
+        hero = _get_json('live/heroes/%s.json' % hero_id)
+        strings = _get_json('live/strings/en-US/heroes/%s.json' % hero_id)
+        return hero_id, hero, strings, None
+    except Exception as error:
+        return hero_id, None, None, error
+
+
+def _current_tables():
+    index = _get_json('live/heroes/index.json')
+    hero_ids = sorted({row['id'] for row in index})
+    tables = {'names': {}, 'icons': {}, 'descs': {}}
+    errors = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        results = pool.map(_fetch_hero, hero_ids)
+        for hero_id, hero, strings, error in results:
+            if error:
+                errors.append('%s: %s' % (hero_id, error))
+                continue
+            texts = (strings or {}).get('talents') or {}
+            for talents in (hero.get('talents') or {}).values():
+                for talent in talents or []:
+                    talent_id = talent.get('talentId')
+                    if not talent_id:
+                        continue
+                    text = texts.get(talent.get('linkId')) or {}
+                    name = text.get('name')
+                    icon = talent.get('icon')
+                    description = _clean_description(
+                        text.get('fullText') or text.get('shortText'))
+                    if not name or not name.strip():
+                        errors.append('%s: missing name' % talent_id)
+                        continue
+                    if not icon:
+                        errors.append('%s: missing icon' % talent_id)
+                        continue
+                    if not description:
+                        errors.append('%s: missing description' % talent_id)
+                        continue
+                    tables['names'][talent_id] = name.strip()
+                    tables['icons'][talent_id] = icon
+                    tables['descs'][talent_id] = description
+    if errors:
+        raise RuntimeError('%d current-data errors; first: %s' % (
+            len(errors), errors[0]))
+    return tables
+
+
+def _webp_name(name):
+    stem = os.path.splitext(os.path.basename(name))[0]
+    return stem.replace("'", '') + '.webp'
+
+
+def _build_icons(icon_map):
+    pictures = _get_json('live/pictures.json').get('files') or {}
+    jobs = {}
+    for talent_id, icon_name in icon_map.items():
+        row = pictures.get(icon_name)
+        if row is None:
+            raise ValueError('%s: no WebP picture for %s' % (
+                talent_id, icon_name))
+        output_name = _webp_name(icon_name)
+        previous = jobs.get(output_name)
+        if previous and previous[0] != icon_name:
+            raise ValueError('icon filename collision: %s and %s' % (
+                previous[0], icon_name))
+        jobs[output_name] = (icon_name, row)
+
+    resource_paths = sorted({
+        row['sheet'] if 'sheet' in row else row['file']
+        for _icon_name, row in jobs.values()
+    })
+    resources = {}
+    with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        futures = {
+            pool.submit(_get_bytes, 'live/' + path): path
+            for path in resource_paths
+        }
+        for future in concurrent.futures.as_completed(futures):
+            path = futures[future]
+            resources[path] = future.result()
+
+    temp_dir = tempfile.mkdtemp(prefix='.talent_icons_', dir=ASSET_DIR)
+    try:
+        for output_name, (_icon_name, row) in jobs.items():
+            resource_path = row['sheet'] if 'sheet' in row else row['file']
+            image = Image.open(io.BytesIO(resources[resource_path]))
+            if 'sheet' in row:
+                x, y, width, height = row['rect']
+                if (x < 0 or y < 0 or width <= 0 or height <= 0
+                        or x + width > image.width
+                        or y + height > image.height):
+                    raise ValueError('invalid crop for %s' % output_name)
+                image = image.crop((x, y, x + width, y + height))
+            image.save(os.path.join(temp_dir, output_name),
+                       format='WEBP', quality=90, method=6)
+        if os.path.exists(ICON_DIR):
+            shutil.rmtree(ICON_DIR)
+        os.rename(temp_dir, ICON_DIR)
+        temp_dir = None
+    finally:
+        if temp_dir:
+            shutil.rmtree(temp_dir, ignore_errors=True)
+
+    return {talent_id: _webp_name(name)
+            for talent_id, name in icon_map.items()}
 
 
 def main():
@@ -46,34 +183,20 @@ def main():
             print('talent_names.json already has %d entries; '
                   'use --force to rebuild' % len(json.load(handle)))
         return 0
-    names = {}
-    icons = {}
-    descs = {}
-    for short in hero_short_names():
-        try:
-            data = json.loads(_get(RAW + short + '.json'))
-        except Exception as error:
-            print('skip %s: %s' % (short, error))
-            continue
-        for talents in (data.get('talents') or {}).values():
-            for talent in talents or []:
-                tid = talent.get('talentTreeId')
-                name = talent.get('name')
-                icon = talent.get('icon')
-                if tid and name:
-                    names[tid] = name
-                if tid and icon:
-                    icons[tid] = icon
-                if tid and talent.get('description'):
-                    descs[tid] = talent['description']
-    with open(OUT, 'w', encoding='utf-8') as handle:
-        json.dump(names, handle)
-    with open(ICONS_OUT, 'w', encoding='utf-8') as handle:
-        json.dump(icons, handle)
-    with open(DESC_OUT, 'w', encoding='utf-8') as handle:
-        json.dump(descs, handle)
-    print('wrote %d names, %d icons, %d descriptions' % (len(names),
-          len(icons), len(descs)))
+    try:
+        tables = _current_tables()
+        tables['icons'] = _build_icons(tables['icons'])
+    except Exception as error:
+        print('could not update talent assets: %s' % error)
+        return 1
+    for path, table in ((OUT, tables['names']),
+                        (ICONS_OUT, tables['icons']),
+                        (DESC_OUT, tables['descs'])):
+        with open(path, 'w', encoding='utf-8') as handle:
+            json.dump(table, handle)
+    print('wrote %d names, %d icons, %d descriptions; %d WebP files in %s' % (
+        len(tables['names']), len(tables['icons']), len(tables['descs']),
+        len(os.listdir(ICON_DIR)), ICON_DIR))
     return 0
 
 

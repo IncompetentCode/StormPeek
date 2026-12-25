@@ -1,4 +1,4 @@
-// Prints BattleTags and account levels for every player in a replay.
+// Prints BattleTags, account levels, and party values for every player.
 // The replay itself only stores display names; the full BattleTag lives in
 // the replay.server.battlelobby stream, which this helper reads via the
 // maintained Heroes.StormReplayParser library.
@@ -40,6 +40,7 @@ foreach (StormPlayer? player in replay.StormPlayersWithObservers)
         name = player.Name,
         battle_tag = player.BattleTagName,
         account_level = player.AccountLevel,
+        party_value = player.PartyValue?.ToString(),
         team = player.Team.ToString(),
         hero = player.PlayerHero?.HeroName,
         hero_level = player.PlayerHero?.HeroLevel,

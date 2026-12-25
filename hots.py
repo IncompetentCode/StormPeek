@@ -169,6 +169,12 @@ def decode_blob(value):
     return value.decode('utf-8', errors='replace')
 
 
+def replay_skin(slot):
+    """Return the stored skin identifier, or None for random/empty slots."""
+    value = decode_blob((slot or {}).get('m_skin'))
+    return value if value and value != 'Random' else None
+
+
 def ticks_to_datetime(ticks):
     """Convert 100ns ticks since 1601-01-01 (UTC) to a datetime."""
     if not ticks:
@@ -264,7 +270,7 @@ def load_replay(path):
         return level, tier
 
     def sender_info(user_id):
-        info = {'name': None, 'hero': None, 'team': None,
+        info = {'name': None, 'hero': None, 'skin': None, 'team': None,
                 'result': None, 'bnet_id': None, 'color': None,
                 'hero_level': None, 'mastery_tier': None}
         if user_id is None or user_id >= len(user_initial):
@@ -276,6 +282,7 @@ def load_replay(path):
             return info
         info['team'] = slot.get('m_teamId')
         info['hero'] = decode_blob(slot.get('m_hero')) or None
+        info['skin'] = replay_skin(slot)
         player = details_by_slot.get(slot.get('m_workingSetSlotId'))
         if player is not None:
             info['hero'] = decode_blob(player.get('m_hero')) or info['hero']
@@ -304,6 +311,7 @@ def load_replay(path):
         players.append({
             'name': decode_blob(player.get('m_name')),
             'hero': decode_blob(player.get('m_hero')),
+            'skin': replay_skin(by_slot.get(wsid)),
             'team': player.get('m_teamId'),
             'result': RESULTS.get(player.get('m_result'), player.get('m_result')),
             'bnet_id': toon.get('m_id'),
@@ -423,10 +431,10 @@ TAG_HELPER = bundle_path('tools', 'TagDump', 'bin', 'Release', 'net10.0',
 
 
 def read_battletags(path):
-    """BattleTag rows for one replay via the .NET helper, or an empty list.
+    """BattleTag and party rows for one replay via the .NET helper.
 
-    The replays store display names only; the full BattleTag lives in the
-    replay.server.battlelobby stream, which the helper reads.
+    The replays store display names only; the full BattleTag and PartyValue
+    live in the replay.server.battlelobby stream, which the helper reads.
     """
     if not os.path.exists(TAG_HELPER):
         return []
@@ -474,14 +482,23 @@ def find_newest_replay(folder):
 
 SCORE_STATUSES = [
     ('kills', 'SoloKill'),
+    ('highest_kill_streak', 'HighestKillStreak'),
     ('takedowns', 'Takedowns'),
     ('deaths', 'Deaths'),
     ('hero_damage', 'HeroDamage'),
     ('siege_damage', 'SiegeDamage'),
+    ('damage_taken', 'DamageTaken'),
     ('healing', 'Healing'),
+    # SelfHealing is the game's self-healing/self-shielding score. Allied
+    # protection stays separate and must not be summed into this value.
     ('self_healing', 'SelfHealing'),
     ('shielding', 'ProtectionGivenToAllies'),
     ('time_dead', 'TimeSpentDead'),
+    ('on_fire', 'OnFireTimeOnFire'),
+    ('cc_applied', 'TimeCCdEnemyHeroes'),
+    ('cc_stun', 'TimeStunningEnemyHeroes'),
+    ('cc_root', 'TimeRootingEnemyHeroes'),
+    ('cc_silence', 'TimeSilencingEnemyHeroes'),
     ('xp', 'ExperienceContribution'),
     ('team_takedowns', 'TeamTakedowns'),
     ('team_level', 'TeamLevel'),
@@ -544,6 +561,7 @@ XP_BREAKDOWN_KEYS = ['MinionXP', 'CreepXP', 'StructureXP', 'HeroXP',
                      'TrickleXP']
 
 SCORESTATS_CACHE_PATH = os.path.join(user_data_dir(), 'scorestats.json')
+SCORESTATS_CACHE_VERSION = 13
 
 
 TALENT_NAMES_PATH = bundle_path('assets', 'talent_names.json')
@@ -579,7 +597,7 @@ def _load_talent_icons():
 
 
 def talent_icon(talent_id):
-    """Return the icon filename for a talent id, or None."""
+    """Return the local WebP icon filename for a talent id, or None."""
     return _load_talent_icons().get(talent_id)
 
 
@@ -650,7 +668,8 @@ def read_match_stats(path):
         except (ValueError, OSError):
             cache = {}
     entry = cache.get(path) or {}
-    if entry.get('sig') == sig and entry.get('v') == 9:
+    if (entry.get('sig') == sig and
+            entry.get('v') == SCORESTATS_CACHE_VERSION):
         return entry['stats']
 
     archive = mpyq.MPQArchive(path)
@@ -758,7 +777,8 @@ def read_match_stats(path):
                     awards.append(award_name)
             row['awards'] = awards
             stats.append(row)
-    cache[path] = {'sig': sig, 'v': 9, 'stats': stats}
+    cache[path] = {'sig': sig, 'v': SCORESTATS_CACHE_VERSION,
+                   'stats': stats}
     with open(SCORESTATS_CACHE_PATH, 'w', encoding='utf-8') as handle:
         json.dump(cache, handle)
     return stats

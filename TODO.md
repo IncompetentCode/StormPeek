@@ -22,16 +22,16 @@ Open items from the code review and the release work. Not ordered by priority.
 
 ## Release
 
-- [x] Switch the build to Nuitka and compare the VirusTotal result. The
-  onedir PyInstaller build still flags four engines.
-  Done: Nuitka standalone is the release build; VirusTotal flags three
-  engines on the PyInstaller exe and none on the Nuitka one.
+- [x] Switch the release build to Nuitka. The PyInstaller fallback remains
+  available in `dev/build_release_pyinstaller.ps1`.
 - [x] Add version info and a manifest and wire them into
   `dev/build_release.ps1`. Nuitka's `--file-version`, `--product-version`,
   `--product-name`, `--file-description` and `--copyright` options fill the
-  app exe's version info. Nuitka embeds a default manifest (asInvoker, long
-  path aware, common controls v6) without DPI awareness, so the build
-  replaces it with `dev/app.manifest` through mt.exe. The loader exe takes
-  the same manifest and version info from `dev/boot.rc`.
+  executable's version info. The build replaces Nuitka's default manifest
+  with `dev/app.manifest` through mt.exe.
+- [x] Verify the release executable on VirusTotal after removing the custom
+  C++ launcher. The scanned Nuitka executable had 0 malicious and 0
+  suspicious detections; one engine failed and four did not support the
+  file type.
 - [ ] Publish to GitHub (on hold): create the repo, push the single
   `0.1 beta` commit and the `v0.1-beta` tag.

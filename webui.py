@@ -13,22 +13,49 @@ import sys
 import threading
 import time
 import traceback
-import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from hots import (NO_WINDOW, _humanize_talent, bundle_path,
                   find_newest_replay, format_elapsed,
                   load_replay, read_match_stats,
                   talent_desc, talent_icon, user_data_dir)
 import heroassets
+from audio_metadata import read_audio_title
 
 TAG_CACHE_PATH = os.path.join(user_data_dir(), 'battletags.json')
+TAG_CACHE_VERSION = 2
 FONTS_DIR = bundle_path('assets', 'fonts')
 EMOJI_DIR = bundle_path('assets', 'emoji')
-TALENT_ICON_DIR = os.path.join(user_data_dir(), 'talent_icons')
-TALENT_ICON_URL = ('https://raw.githubusercontent.com/heroespatchnotes/'
-                   'heroes-talents/master/images/talents/')
+AUDIO_DIR = bundle_path('assets', 'audio')
+AUDIO_CONTENT_TYPES = {
+    '.mp3': 'audio/mpeg',
+    '.opus': 'audio/ogg',
+    '.ogg': 'audio/ogg',
+    '.m4a': 'audio/mp4',
+    '.wav': 'audio/wav',
+    '.webm': 'audio/webm',
+    '.flac': 'audio/flac',
+}
+TALENT_ICON_DIR = bundle_path('assets', 'talent_icons')
+SKIN_NAMES_PATH = bundle_path('assets', 'skin_names.json')
+
+
+def _load_skin_names():
+    """Load the local internal-ID -> full display-name catalog."""
+    try:
+        with open(SKIN_NAMES_PATH, encoding='utf-8') as handle:
+            data = json.load(handle)
+        if not isinstance(data, dict):
+            return {}
+        return {key: value.strip() for key, value in data.items()
+                if isinstance(key, str) and isinstance(value, str)
+                and value.strip()}
+    except (ValueError, OSError):
+        return {}
+
+
+SKIN_NAMES = _load_skin_names()
 
 PAGE = """<!DOCTYPE html>
 <html lang="en">
@@ -110,7 +137,13 @@ PAGE = """<!DOCTYPE html>
       display: flex; flex-direction: column; justify-content: center;
       align-items: center; text-align: center; gap: 20px;
       min-height: 48vh; }
-  #vignette .cicon { width: 64px; height: 64px; }
+  #vignette .cicon { width: 64px; height: 64px;
+      image-rendering: pixelated; }
+  #vignette .cbanner { font-family: 'MetronicForBlizzard', "Segoe UI",
+      system-ui, sans-serif; font-size: 34px; font-weight: 700;
+      line-height: 1.1; letter-spacing: .04em; color: var(--text);
+      padding: 4px 16px; background: var(--panel2);
+      border: 1px solid var(--line); border-radius: 8px; }
   #vignette .clabel { font-size: 11px; letter-spacing: .1em;
       text-transform: uppercase; color: var(--dim); margin-bottom: 8px; }
   #vignette .cbig { font-size: 26px; font-weight: 700; color: #9ecbff;
@@ -118,9 +151,15 @@ PAGE = """<!DOCTYPE html>
   #vignette .cbig:hover { text-decoration: underline; }
   #vignette .cnames { display: flex; gap: 12px; flex-wrap: wrap;
       justify-content: center; }
-  #vignette .cnames span { background: var(--panel2);
+  #vignette .cnames span,
+  #vignette .cnames .creditname { background: var(--panel2);
       border: 1px solid var(--line); border-radius: 8px;
       padding: 8px 16px; font-size: 15px; }
+  #vignette .cnames .creditname { cursor: pointer; color: inherit;
+      font-family: inherit; }
+  #vignette .cnames .creditname:hover,
+  #vignette .cnames .creditname:focus { border-color: var(--ally);
+      color: #9ecbff; }
   #vignette .ctools { display: flex; flex-wrap: wrap; gap: 8px;
       justify-content: center; }
   #vignette .ctools a { background: var(--panel2);
@@ -128,6 +167,14 @@ PAGE = """<!DOCTYPE html>
       padding: 4px 12px; font-size: 12px; color: var(--dim);
       text-decoration: none; }
   #vignette .ctools a:hover { color: #9ecbff; border-color: var(--ally); }
+  #vignette .panel.credits .close { appearance: none; margin: 0;
+      padding: 8px 20px; border: 1px solid var(--ally); border-radius: 999px;
+      background: var(--panel2); color: var(--text); font-family: inherit;
+      font-size: 14px; font-weight: 700; line-height: 1.4; cursor: pointer; }
+  #vignette .panel.credits .close:hover {
+      background: var(--ally-bg); border-color: #9ecbff; color: #ffffff; }
+  #vignette .panel.credits .close:focus {
+      outline: 2px solid #9ecbff; outline-offset: 2px; }
   .talentgrid { display: grid; grid-template-columns: 48px 44px 200px 1fr;
       grid-auto-rows: 56px; }
   .talentgrid .tcell { border-bottom: 1px solid var(--line); padding: 8px;
@@ -164,19 +211,29 @@ PAGE = """<!DOCTYPE html>
   table.xptab td.diff { color: var(--dim); }
   table.xptab td.diff.good { color: var(--win); }
   table.xptab td.diff.bad { color: var(--loss); }
-  header { padding: 8px 16px; background: var(--panel);
+  header { position: relative; padding: 8px 16px; background: var(--panel);
            border-bottom: 1px solid var(--line);
            display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap;
            flex: 0 0 auto; }
   header h1 { font-size: 15px; margin: 0; font-weight: 700;
               letter-spacing: .04em; }
+  header .appicon-button { appearance: none; border: 0; background: none;
+      padding: 0; width: 22px; height: 22px; align-self: center;
+      display: inline-flex; align-items: center; justify-content: center;
+      cursor: default; }
   header .appicon { width: 22px; height: 22px; align-self: center;
       pointer-events: none; }
-  header .meta { color: var(--dim); font-size: 12px; }
-  header .meta .sep { display: inline-block; width: 1px; height: 12px;
-      background: var(--line); margin: 0 10px; vertical-align: middle; }
+  header .meta { color: var(--dim); font-family: 'MetronicForBlizzard', "Segoe UI", system-ui, sans-serif;
+      font-size: 13px; font-weight: 700; letter-spacing: .02em; }
+  header .meta > span { white-space: nowrap; }
+  header .meta .meta-map { color: #9ecbff; }
+  header .meta .meta-duration { color: #ffd76a; }
+  header .meta .meta-played { color: #c4b5fd; }
+  header .meta .meta-ago { color: var(--win); }
+  header .meta .sep { display: inline-block; width: 1px; height: 14px;
+      background: #3b4b63; margin: 0 9px; vertical-align: middle; }
   main { flex: 1 1 auto; min-height: 0; display: grid;
-         grid-template-columns: 2fr 1fr; gap: 12px; padding: 12px; }
+         grid-template-columns: 3fr 1fr; gap: 12px; padding: 12px; }
   .col { min-height: 0; display: flex; flex-direction: column; }
   .col .scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto;
                  padding-right: 4px; }
@@ -186,7 +243,7 @@ PAGE = """<!DOCTYPE html>
                 border-spacing: 0;
                 font-variant-numeric: tabular-nums; }
   table.score th { font-size: 10px; font-weight: 600; color: var(--dim);
-                   padding: 3px 6px; text-align: center;
+                   padding: 3px 4px; text-align: center;
                    letter-spacing: .06em; }
   table.score th.sortable { cursor: pointer; user-select: none; }
   table.score th.sortable:hover { color: var(--text); }
@@ -196,16 +253,56 @@ PAGE = """<!DOCTYPE html>
       cursor: pointer; letter-spacing: .02em; }
   .colorbtn.on { background: var(--ally-bg); border-color: var(--ally); }
   .colorbtn.push { margin-left: auto; }
+  .music-popup { display: none; position: absolute; top: 50%;
+      transform: translateY(-50%); align-items: center; gap: 6px;
+      margin: 0; padding: 1px 6px; border: 1px solid var(--line);
+      border-radius: 6px; background: var(--panel2); opacity: 0;
+      transition: opacity .25s ease; z-index: 3; }
+  .music-popup.show { display: inline-flex; opacity: 1; }
+  .music-controls { display: flex; flex-direction: column;
+      justify-content: space-between; width: 64px; height: 32px;
+      flex: 0 0 64px; }
+  #music-visualizer { display: block; width: 160px; height: 32px; }
+  #music-volume { width: 64px; height: 14px; margin: 0;
+      accent-color: var(--ally); cursor: pointer; }
+  .music-track { display: block; position: relative; width: 64px; height: 14px;
+      overflow: hidden; white-space: nowrap; color: var(--dim);
+      font-size: 10px; line-height: 14px; }
+  .music-track-scroll { display: inline-flex; width: max-content;
+      white-space: nowrap; animation: musicTrackScroll 24s linear infinite;
+      will-change: transform; }
+  .music-track-text { display: inline-block; flex: 0 0 auto;
+      min-width: 64px; padding-right: 18px; }
+  @keyframes musicTrackScroll {
+      from { transform: translateX(0); }
+      to { transform: translateX(-50%); }
+  }
+  .help-wrap { position: relative; display: inline-flex;
+      align-self: center; }
+  .helpbtn { width: 22px; height: 22px; padding: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: var(--panel2); border: 1px solid var(--line);
+      border-radius: 50%; color: var(--dim); font-size: 12px;
+      line-height: 1; cursor: pointer; }
+  .helpbtn:hover, .helpbtn:focus { color: var(--text);
+      border-color: var(--ally); }
+  .help-pop { display: none; position: absolute; top: calc(100% + 8px);
+      right: 0; z-index: 4; width: 280px; max-width: calc(100vw - 24px);
+      padding: 8px 10px; background: var(--panel2);
+      border: 1px solid var(--line); border-radius: 6px;
+      color: var(--text); font-size: 12px; line-height: 1.45;
+      text-align: left; box-shadow: 0 4px 16px rgba(0, 0, 0, .35);
+      pointer-events: none; }
+  .help-wrap:hover .help-pop,
+  .help-wrap:focus-within .help-pop { display: block; }
   .hdrsep { align-self: center; width: 1px; height: 16px;
       background: var(--line); }
   .winbtn { background: none; border: none; color: var(--dim);
       font-size: 13px; width: 26px; height: 22px; border-radius: 4px;
       cursor: pointer; }
   .winbtn:hover { background: var(--panel2); color: var(--text); }
-  table.score th.namecol { text-align: left; }
-  table.score th.talentscol, table.score td.talentscol {
-      text-align: center; width: 1%; white-space: nowrap; }
-  table.score td { padding: var(--rowpad, 4px) 6px; border-top: 1px solid var(--line);
+  table.score th.namecol { text-align: left; width: 30%; }
+  table.score td { padding: var(--rowpad, 4px) 4px; border-top: 1px solid var(--line);
                    border-left: 1px solid var(--line); text-align: center;
                    font-size: 14px; color: #c7cdd8; }
   /* A single outline around the whole owner row, not per cell. */
@@ -224,9 +321,19 @@ PAGE = """<!DOCTYPE html>
   .pic { width: 44px; height: 44px; border-radius: 4px; flex: 0 0 44px;
          background: var(--panel2); overflow: hidden; display: block; }
   .pic img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .nm { min-width: 0; display: flex; flex-direction: column; }
-  .hero { font-weight: 700; font-size: 15px; }
-  .herorow { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+  .nm { min-width: 0; display: flex; flex-direction: column;
+        flex: 1 1 auto; overflow: hidden; }
+  .hero { font-family: inherit; font-weight: 700; font-size: 15px;
+          padding: 0; border: 0; background: none; color: inherit;
+          line-height: inherit; cursor: pointer; text-align: left;
+          min-width: 0; overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; }
+  .hero:hover { text-decoration: underline; }
+  .herorow { display: flex; align-items: center; gap: 4px;
+             flex-wrap: nowrap; min-width: 0; }
+  .skin { color: var(--dim); font-size: 10px; line-height: 1.2;
+          min-width: 0; overflow: hidden; text-overflow: ellipsis;
+          white-space: nowrap; }
   .award { font-size: 9px; line-height: 1.5; padding: 0 6px;
       border-radius: 8px; background: rgba(255, 215, 106, 0.12);
       color: #ffd76a; border: 1px solid rgba(255, 215, 106, 0.4);
@@ -242,19 +349,21 @@ PAGE = """<!DOCTYPE html>
   tr.ally .hero { color: #9ecbff; }
   tr.enemy .hero { color: #ff9aa6; }
   .pl { color: var(--dim); font-size: 12px; display: flex; gap: 5px;
-        align-items: center; }
-  .tagcopy { cursor: pointer; border-bottom: 1px dotted var(--dim); }
+        align-items: center; min-width: 0; flex-wrap: nowrap;
+        overflow: hidden; }
+  .playername { min-width: 0; overflow: hidden; text-overflow: ellipsis;
+                white-space: nowrap; }
+  .plbadges { display: flex; align-items: center; gap: 3px;
+              flex: 0 0 auto; white-space: nowrap; }
+  .tagcopy { cursor: pointer; border-bottom: 1px dotted var(--dim);
+             min-width: 0; overflow: hidden; text-overflow: ellipsis;
+             white-space: nowrap; }
   .tagcopy:hover { color: var(--text); }
   .xpline { font-size: 10px; color: var(--dim); padding: 1px 6px 0; }
   .chip { font-size: 10px; padding: 0 5px; border-radius: 8px;
           background: var(--panel2); color: var(--dim); white-space: nowrap; }
   .chip.win { color: var(--win); }
   .chip.loss { color: var(--loss); }
-  .toggle { background: var(--panel2); border: 1px solid var(--line);
-            color: var(--text); border-radius: 6px; font-size: 11px;
-            padding: 4px 12px; cursor: pointer; letter-spacing: .02em; }
-  .toggle:hover { background: var(--ally-bg); border-color: var(--ally);
-            color: #ffffff; }
   .awardsbtn { margin-left: auto; background: var(--panel2);
       border: 1px solid var(--line); color: var(--text);
       border-radius: 6px; font-size: 11px; padding: 4px 12px;
@@ -264,14 +373,27 @@ PAGE = """<!DOCTYPE html>
   #vignette .awardrow { margin: 6px 0; }
   #vignette .awardrow h3 { margin: 0 0 4px; font-size: 13px; }
 
-  .scorefoot { display: flex; justify-content: space-between;
-               align-items: center; padding: 8px 6px 2px; }
-  .scorefoot .side { font-size: 13px; font-weight: 700; }
+  .scorefoot { display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+      align-items: center; gap: 14px; padding: 8px 6px 2px; }
+  .scorefoot .side { display: flex; align-items: center;
+      justify-content: space-between; gap: 12px; min-width: 0;
+      font-size: 16px; font-weight: 700; }
   .scorefoot .ally { color: var(--ally); }
   .scorefoot .enemy { color: var(--enemy); }
-  .scorefoot .lv { display: block; font-size: 10px; color: var(--dim);
-                   font-weight: 400; }
-  .scorefoot .vs { color: var(--dim); font-size: 18px;
+  .scorefoot .teamlabel { display: inline-flex; align-items: center;
+      gap: 6px; white-space: nowrap; }
+  .scorefoot .lv { display: inline; color: var(--dim);
+      font-family: 'MyriadPro', "Segoe UI", system-ui, sans-serif;
+      font-size: 14px; font-weight: 400; white-space: nowrap; }
+  .scorefoot .footnum { font-family: 'MetronicForBlizzard', "Segoe UI", system-ui, sans-serif;
+      font-size: 18px; font-weight: 700;
+      font-variant-numeric: tabular-nums; }
+  .scorefoot .ally .footnum { color: var(--ally); }
+  .scorefoot .enemy .footnum { color: var(--enemy); }
+  .scorefoot .chip { font-size: 14px; line-height: 1.2;
+      padding: 2px 8px; border-radius: 10px; font-weight: 700; }
+  .scorefoot .vs { color: var(--dim); font-size: 20px;
       font-family: 'MetronicForBlizzard', "Segoe UI", system-ui, sans-serif; }
   .chat { flex: 1 1 auto; min-height: 0; overflow-y: auto;
           background: var(--panel); border: 1px solid var(--line);
@@ -287,25 +409,53 @@ PAGE = """<!DOCTYPE html>
 <body>
 <div class="stage">
   <header onmousedown="winDrag(event)">
-    <img class="appicon" src="/appicon.png" alt="">
+    <button type="button" class="appicon-button" id="gall-toggle"
+      onclick="toggleGallEmoji()"
+      aria-label="Toggle Gall Cool and Gall Wow" aria-pressed="false"><img
+      id="gall-emoji" class="appicon" src="/appicon.png" alt="Gall Cool"></button>
     <h1>StormPeek</h1>
     <span class="meta" id="matchline"></span>
+    <span class="music-popup" id="music-popup" aria-hidden="true"
+      onmousedown="event.stopPropagation()">
+      <canvas id="music-visualizer" width="160" height="32"
+        aria-hidden="true"></canvas>
+      <span class="music-controls">
+        <input id="music-volume" type="range" min="0" max="1" step="0.01"
+          value="0.8" aria-label="Music volume">
+        <span class="music-track" id="music-track" aria-live="polite">
+          <span class="music-track-scroll" id="music-track-scroll">
+            <span class="music-track-text" id="music-track-text"></span>
+            <span class="music-track-text" id="music-track-copy"
+              aria-hidden="true"></span>
+          </span>
+        </span>
+      </span>
+    </span>
     <button class="colorbtn push" id="btn-last" onclick="setModeLast()"
       title="follow the newest replay">Last</button>
     <button class="colorbtn" id="btn-open" onclick="pickReplay()"
       title="pick a specific replay">Open</button>
     <span class="hdrsep"></span>
-    <button class="colorbtn" onclick="openVignette('credits')"
-      title="credits">credits</button>
     <button class="colorbtn" id="colorbtn" onclick="toggleColor()"
-      title="grade numbers red to green">color</button>
+      title="grade numbers red to green">Color</button>
+    <span class="help-wrap">
+      <button type="button" class="helpbtn" id="helpbtn"
+        aria-label="Replay help" aria-describedby="replay-help">?</button>
+      <span class="help-pop" id="replay-help" role="tooltip">Click
+        <strong>Last</strong> to automatically pick up the latest replay, or
+        <strong>Open</strong> to pick a specific one.<br>
+        If you exit the game before it actually ends, the replay can be
+        incomplete.</span>
+    </span>
+    <button class="colorbtn" id="creditsbtn" onclick="openVignette('credits')"
+      title="credits">Credits</button>
     <button class="winbtn" onclick="winMin()" title="minimize">&#8211;</button>
     <button class="winbtn" onclick="winClose()" title="close">&#10005;</button>
   </header>
   <div class="phasebar" id="phasebar"></div>
   <main>
     <div class="col">
-      <h2>Most recent game</h2>
+      <h2 id="game-heading">Most recent game</h2>
       <div class="scroll" id="teams"></div>
     </div>
     <div class="col">
@@ -319,6 +469,12 @@ PAGE = """<!DOCTYPE html>
   <div class="loademoji" id="loademoji">
     <img src="/emoji/ghost_boogie.apng" alt="">
   </div>
+  <audio id="medicare4all-sound" class="credit-sound"
+    src="/audio/medicare4all.mp3" preload="auto"></audio>
+  <audio id="dinowitlaser-sound" class="credit-sound"
+    src="/audio/dinowitlaser.mp3" preload="auto"></audio>
+  <audio id="gall-wow-sound" class="credit-sound"
+    src="/audio/my_hero_of_the_storm.opus" preload="auto"></audio>
   <div id="vignette"></div>
 </div>
 <script>
@@ -327,6 +483,7 @@ function esc(s) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
 }
+var SKIN_NAMES = {};
 function hpUrl(player) {
   // Heroes Profile's route is Player/{battletag}/{blizz_id}/{region},
   // taken from the site's own route table. The replay stores all three:
@@ -383,11 +540,61 @@ const AWARD_DESC = {
 const COLS = [
   ['kp', 'K%', 'max'],
   ['kills', 'K', 'max'], ['takedowns', 'T', 'max'], ['deaths', 'D', 'max'],
+  ['highest_kill_streak', '⚔', 'max'],
   ['hero_damage', 'HERO', 'max'], ['siege_damage', 'SIEGE', 'max'],
-  ['healing', 'HEAL', 'max'], ['self_healing', 'SELF', 'max'],
+  ['damage_taken', '🛡', 'max'],
+  ['healing', '💉', 'max'], ['self_healing', '🤳', 'max'],
   ['xp', 'XP', 'max'], ['time_dead', 'DEAD', 'min'],
-  ['mercs', 'MERC', 'max']
+  ['on_fire', '🔥', 'max'], ['cc_applied', 'CC', 'max'],
+  ['mercs', '🙇‍♂️', 'max']
 ];
+const COL_TOOLTIPS = {
+  kp: 'Kill participation: takedowns divided by total team kills.',
+  kills: 'Solo kills.',
+  takedowns: 'Takedowns, including assists.',
+  deaths: 'Deaths.',
+  highest_kill_streak: 'Longest kill streak in the match.',
+  hero_damage: 'Hero damage dealt.',
+  siege_damage: 'Siege damage dealt.',
+  damage_taken: 'Total damage taken.',
+  healing: 'Healing given to allies. Allied shielding is a separate field.',
+  self_healing: 'Self-healing and self-shielding. Allied shielding is not added.',
+  xp: 'Experience contribution.',
+  time_dead: 'Time spent dead. Lower is better.',
+  on_fire: 'Time with your own On Fire portrait flames, ' +
+    'not fire applied to enemies.',
+  cc_applied: 'Crowd control applied to enemies. Includes stuns, roots, and ' +
+    'silences; slows and stasis are included in the total but not broken out. ' +
+    'Overlapping effects can count more than once.',
+  mercs: 'Mercenary camps captured.'
+};
+function secondsLabel(value) {
+  return value == null ? '-' : String(value) + 's';
+}
+function ccTooltip(player) {
+  var stats = player.stats || {};
+  return [
+    'CC applied to enemies (total): ' + secondsLabel(stats.cc_applied),
+    'Stuns: ' + secondsLabel(stats.cc_stun),
+    'Roots: ' + secondsLabel(stats.cc_root),
+    'Silences: ' + secondsLabel(stats.cc_silence),
+    'Slows/stasis: included in total; no separate totals',
+    'Overlapping effects can be counted more than once.'
+  ].join(String.fromCharCode(10));
+}
+function fireTooltip(player) {
+  var stats = player.stats || {};
+  return [
+    'Time with On Fire performance status: ' + secondsLabel(stats.on_fire),
+    'Own portrait flames, not fire applied to enemies.',
+    'A death immediately ends the status.'
+  ].join(String.fromCharCode(10));
+}
+function streakTooltip(player) {
+  var stats = player.stats || {};
+  var value = stats.highest_kill_streak;
+  return 'Longest kill streak: ' + (value == null ? '-' : fmt(value));
+}
 function rowHtml(player, leaders, index, split) {
   var side = player._ally ? 'ally' : 'enemy';
   var slug = (player.hero || '').toLowerCase().replace(/['.]/g, '')
@@ -410,9 +617,19 @@ function rowHtml(player, leaders, index, split) {
     var value = stats[col[0]];
     var best = leaders[index] && leaders[index][col[0]];
     var colr = (player._cellcolor || {})[col[0]];
-    return '<td class="' + (best ? 'best' : '') + '"' +
+    var cellClass = [best ? 'best' : '',
+                     col[0] === 'cc_applied' ? 'cc-cell' : '']
+      .filter(function (name) { return name; }).join(' ');
+    var title = col[0] === 'highest_kill_streak' ? streakTooltip(player)
+      : col[0] === 'cc_applied' ? ccTooltip(player)
+      : col[0] === 'on_fire' ? fireTooltip(player)
+      : col[1];
+    var isTime = col[0] === 'time_dead' || col[0] === 'on_fire'
+      || col[0] === 'cc_applied';
+    var displayValue = isTime ? clockText(value) : fmtShort(value);
+    return '<td class="' + cellClass + '"' +
       (colr ? ' style="color:' + colr + '"' : '') +
-      ' title="' + col[1] + '">' + fmtShort(value) + '</td>';
+      ' title="' + esc(title) + '">' + displayValue + '</td>';
   }).join('');
   var awards = (player.stats && player.stats.awards) || [];
   var badges = awards.map(function (a) {
@@ -424,22 +641,37 @@ function rowHtml(player, leaders, index, split) {
       '" title="Team ' + (player._ally ? 'one' : 'two') + ', Group ' +
       player._group + '">G' + player._group + '</span>'
     : '';
+  var playerBadges = groupBadge + badges;
+  var skinId = player.skin || '';
+  var knownSkin = Object.prototype.hasOwnProperty.call(SKIN_NAMES, skinId);
+  var skinName = knownSkin ? SKIN_NAMES[skinId] : skinId;
+  var skinTitle = knownSkin
+    ? 'Replay skin: ' + skinName + ' (internal ID: ' + skinId + ')'
+    : 'Replay skin ID: ' + skinId;
+  var skin = skinId
+    ? '<span class="skin" title="' + esc(skinTitle) +
+      '" aria-label="' + esc(skinTitle) + '">' +
+      esc(skinName) + '</span>'
+    : '';
   return '<tr class="' + side + ownerClass + (split ? ' split' : '') +
     '">' +
     '<td class="namecell">' + pic +
-    '<span class="nm"><span class="herorow"><span class="hero">' +
-    esc(player.hero || '?') + '</span>' + groupBadge + badges + '</span>' +
-    '<span class="pl">' + esc(player.name) + ' ' + tag +
-    '</span>' +
-    '</span></td>' + cells +
-    '<td class="talentscol"><button class="toggle" ' +
-    'onclick="openVignette(\\'talents\\', ' + index +
-    ')">talents</button></td></tr>';
+    '<span class="nm"><span class="herorow"><button type="button" ' +
+    'class="hero" onclick="openVignette(\\'talents\\', ' + index + ')" ' +
+    'title="Open talents" aria-label="Open talents for ' +
+    esc(player.hero || '?') + '">' + esc(player.hero || '?') +
+    '</button>' + skin + '</span>' +
+    '<span class="pl"><span class="playername">' + esc(player.name) +
+    '</span>' + tag +
+    (playerBadges ? '<span class="plbadges">' + playerBadges +
+                    '</span>' : '') + '</span>' +
+    '</span></td>' + cells + '</tr>';
 }
 function clockText(seconds) {
-  if (seconds == null) return '—';
-  var minutes = Math.floor(seconds / 60);
-  var rest = Math.round(seconds % 60);
+  if (seconds == null) return '-';
+  var total = Math.round(seconds);
+  var minutes = Math.floor(total / 60);
+  var rest = total % 60;
   return minutes + ':' + (rest < 10 ? '0' + rest : rest);
 }
 function fitScoreTable() {
@@ -451,7 +683,8 @@ function fitScoreTable() {
   var foot = host.querySelector('.scorefoot');
   var head = t.tHead ? t.tHead.offsetHeight : 0;
   var rows = t.tBodies[0].rows.length;
-  var avail = host.clientHeight - (foot ? foot.offsetHeight : 0) - head - 2;
+  // Leave a small rounding allowance for the score wrapper border.
+  var avail = host.clientHeight - (foot ? foot.offsetHeight : 0) - head - 4;
   if (avail <= 0) return;
   // The row's fixed content height is the 44px portrait plus a border; the
   // text column is shorter. Using a constant (instead of re-measuring the
@@ -528,7 +761,7 @@ function xpTableHtml(ally, enemy) {
       pctOf(d, ev) + '</td></tr>';
   });
   return '<table class="xptab"><tr><th>Experience</th>' +
-    '<th class="ally">Your team</th><th class="enemy">Enemy team</th>' +
+    '<th class="ally">You</th><th class="enemy">Enemy</th>' +
     '<th class="diff">Diff</th></tr>' + body + '</table>';
 }
 function copyTag(el) {
@@ -622,6 +855,411 @@ function closeVignette() {
   vigIndex = -1;
   drawVignette();
 }
+  var gallWowOn = false;
+  var gallPlayRequest = 0;
+  var musicPopupTimer = null;
+  var visualizerFrame = null;
+  var musicAudioContext = null;
+  var musicAnalyser = null;
+  var musicFrequencies = null;
+  var MUSIC_BANDS = 40;
+  var MUSIC_MIN_HZ = 40;
+  var MUSIC_MAX_HZ = 12000;
+  var MUSIC_FFT_SIZE = 4096;
+  var MUSIC_HARD_FLOOR_DB = -120;
+  var MUSIC_SILENCE_DB = -90;
+  var MUSIC_MIN_RANGE_DB = 20;
+  var MUSIC_PEAK_HEADROOM_DB = 3;
+  var MUSIC_FLOOR_FALL_TAU = 0.35;
+  var MUSIC_FLOOR_RISE_TAU = 9;
+  var MUSIC_CEILING_RISE_TAU = 0.07;
+  var MUSIC_CEILING_FALL_TAU = 2.5;
+  var MUSIC_TARGET_LEVEL = 0.5;
+  var MUSIC_MEAN_TAU = 3;
+  var MUSIC_GAMMA_TAU = 2.5;
+  var MUSIC_GAMMA_MIN = 0.5;
+  var MUSIC_GAMMA_MAX = 3.4;
+  var MUSIC_ATTACK_RATE = 0.32;
+  var MUSIC_RELEASE_RATE = 0.055;
+  var musicBandLevels = new Array(MUSIC_BANDS).fill(0);
+  var musicBandTargets = new Float32Array(MUSIC_BANDS);
+  var musicBandDbValues = new Float32Array(MUSIC_BANDS);
+  var musicBandFloor = new Float32Array(MUSIC_BANDS);
+  var musicBandCeiling = new Float32Array(MUSIC_BANDS);
+  var musicBandMean = new Float32Array(MUSIC_BANDS);
+  var musicBandGamma = new Float32Array(MUSIC_BANDS);
+  var musicCalibrationPrimed = false;
+  var musicLastFrameTime = 0;
+  var musicTrackRequest = 0;
+
+  function setMusicTrackTitle(title) {
+    var text = document.getElementById('music-track-text');
+    var copy = document.getElementById('music-track-copy');
+    var scroll = document.getElementById('music-track-scroll');
+    if (!text || !copy) return;
+    text.textContent = title;
+    copy.textContent = title;
+    if (scroll) {
+      scroll.style.animation = 'none';
+      void scroll.offsetWidth;
+      scroll.style.animation = '';
+    }
+  }
+
+  function loadMusicTrackName(audio) {
+    var request = ++musicTrackRequest;
+    var source = audio.getAttribute('src') || '';
+    var name = source.substring(source.lastIndexOf('/') + 1).split('?')[0];
+    if (!name) return;
+    setMusicTrackTitle('');
+    fetch('/api/audio-metadata?file=' + encodeURIComponent(name),
+          {cache: 'no-store'})
+      .then(function (response) {
+        if (!response.ok) throw new Error('metadata unavailable');
+        return response.json();
+      })
+      .then(function (data) {
+        if (request !== musicTrackRequest) return;
+        var title = typeof data.title === 'string' ? data.title.trim() : '';
+        setMusicTrackTitle(title);
+      })
+      .catch(function () {
+        if (request === musicTrackRequest) setMusicTrackTitle('');
+      });
+  }
+
+  function positionMusicPopup() {
+    var popup = document.getElementById('music-popup');
+    var last = document.getElementById('btn-last');
+    var header = document.querySelector('header');
+    if (!popup || !last || !header ||
+        !header.classList.contains('music-playing')) return;
+    var headerRect = header.getBoundingClientRect();
+    var lastRect = last.getBoundingClientRect();
+    var left = lastRect.left - headerRect.left - popup.offsetWidth - 14;
+    popup.style.left = Math.max(8, left) + 'px';
+  }
+
+  function setMusicPopupVisible(visible) {
+    var popup = document.getElementById('music-popup');
+    var header = document.querySelector('header');
+    if (!popup || !header) return;
+    if (musicPopupTimer !== null) {
+      clearTimeout(musicPopupTimer);
+      musicPopupTimer = null;
+    }
+    if (visible) {
+      popup.style.display = 'inline-flex';
+      header.classList.add('music-playing');
+      void popup.offsetWidth;
+      popup.classList.add('show');
+      popup.setAttribute('aria-hidden', 'false');
+      positionMusicPopup();
+      fitScoreTable();
+      return;
+    }
+    popup.classList.remove('show');
+    popup.setAttribute('aria-hidden', 'true');
+    musicPopupTimer = setTimeout(function () {
+      popup.style.display = 'none';
+      header.classList.remove('music-playing');
+      popup.style.left = '';
+      musicPopupTimer = null;
+      fitScoreTable();
+    }, 250);
+  }
+
+  function initMusicVisualizer() {
+    if (musicAudioContext) return;
+    var Context = window.AudioContext || window.webkitAudioContext;
+    if (!Context) return;
+    var audio = document.getElementById('gall-wow-sound');
+    var source = null;
+    try {
+      musicAudioContext = new Context();
+      source = musicAudioContext.createMediaElementSource(audio);
+      musicAnalyser = musicAudioContext.createAnalyser();
+      musicAnalyser.fftSize = MUSIC_FFT_SIZE;
+      musicAnalyser.smoothingTimeConstant = 0;
+      musicFrequencies = new Float32Array(musicAnalyser.frequencyBinCount);
+      source.connect(musicAnalyser);
+      musicAnalyser.connect(musicAudioContext.destination);
+    } catch (error) {
+      musicAnalyser = null;
+      musicFrequencies = null;
+      if (source && musicAudioContext) {
+        try { source.connect(musicAudioContext.destination); } catch (ignored) {}
+      }
+    }
+  }
+
+  function resumeMusicAudio() {
+    if (musicAudioContext && musicAudioContext.state === 'suspended') {
+      var result = musicAudioContext.resume();
+      if (result && result.catch) result.catch(function () {});
+    }
+  }
+
+  function musicBandColor(index) {
+    var hue = Math.round(index * 360 / MUSIC_BANDS);
+    return 'hsl(' + hue + ', 72%, 76%)';
+  }
+
+  function musicBandFrequency(index, maxHz) {
+    return MUSIC_MIN_HZ * Math.pow(maxHz / MUSIC_MIN_HZ,
+                                   index / MUSIC_BANDS);
+  }
+
+  function musicBandDb(index) {
+    var sampleRate = musicAudioContext.sampleRate;
+    var maxHz = Math.min(MUSIC_MAX_HZ, sampleRate / 2);
+    var lowHz = musicBandFrequency(index, maxHz);
+    var highHz = musicBandFrequency(index + 1, maxHz);
+    var binLow = Math.max(1, Math.floor(
+      lowHz * musicAnalyser.fftSize / sampleRate));
+    var binHigh = Math.min(musicFrequencies.length - 1, Math.max(binLow,
+      Math.ceil(highHz * musicAnalyser.fftSize / sampleRate)));
+    var sum = 0;
+    var count = 0;
+    // Average linear magnitude so a single bin does not dominate a wide band.
+    for (var bin = binLow; bin <= binHigh; bin++) {
+      var db = musicFrequencies[bin];
+      if (isFinite(db)) {
+        sum += Math.pow(10, db / 20);
+        count += 1;
+      }
+    }
+    if (!count || sum <= 0) return MUSIC_HARD_FLOOR_DB;
+    return Math.max(MUSIC_HARD_FLOOR_DB, 20 * Math.log10(sum / count));
+  }
+
+  function resetMusicCalibration() {
+    musicCalibrationPrimed = false;
+    musicLastFrameTime = 0;
+    musicBandTargets.fill(0);
+    musicBandFloor.fill(-90);
+    musicBandCeiling.fill(-50);
+    musicBandMean.fill(MUSIC_TARGET_LEVEL);
+    musicBandGamma.fill(1);
+  }
+
+  function musicEma(current, target, dt, tau) {
+    return current + (target - current) * (1 - Math.exp(-dt / tau));
+  }
+
+  function updateMusicBandTargets(dt) {
+    if (!musicAnalyser || !musicFrequencies || !musicAudioContext) return;
+    var loudest = MUSIC_HARD_FLOOR_DB;
+    for (var i = 0; i < MUSIC_BANDS; i++) {
+      var db = musicBandDb(i);
+      musicBandDbValues[i] = db;
+      if (db > loudest) loudest = db;
+    }
+    if (loudest < MUSIC_SILENCE_DB) {
+      musicBandTargets.fill(0);
+      musicCalibrationPrimed = false;
+      return;
+    }
+    if (!musicCalibrationPrimed) {
+      for (var j = 0; j < MUSIC_BANDS; j++) {
+        var initialDb = Math.max(musicBandDbValues[j], MUSIC_HARD_FLOOR_DB);
+        musicBandFloor[j] = initialDb - MUSIC_MIN_RANGE_DB / 2;
+        musicBandCeiling[j] = initialDb + MUSIC_MIN_RANGE_DB / 2 +
+          MUSIC_PEAK_HEADROOM_DB;
+        musicBandMean[j] = MUSIC_TARGET_LEVEL;
+        musicBandGamma[j] = 1;
+      }
+      musicCalibrationPrimed = true;
+    }
+    for (var k = 0; k < MUSIC_BANDS; k++) {
+      var currentDb = Math.max(musicBandDbValues[k], MUSIC_HARD_FLOOR_DB);
+      musicBandFloor[k] = musicEma(musicBandFloor[k], currentDb, dt,
+        currentDb < musicBandFloor[k] ? MUSIC_FLOOR_FALL_TAU :
+        MUSIC_FLOOR_RISE_TAU);
+      musicBandCeiling[k] = musicEma(musicBandCeiling[k], currentDb, dt,
+        currentDb > musicBandCeiling[k] ? MUSIC_CEILING_RISE_TAU :
+        MUSIC_CEILING_FALL_TAU);
+      if (musicBandCeiling[k] - musicBandFloor[k] < MUSIC_MIN_RANGE_DB) {
+        // Expand around the midpoint so a steady band stays visible.
+        var midpoint = (musicBandCeiling[k] + musicBandFloor[k]) / 2;
+        musicBandFloor[k] = midpoint - MUSIC_MIN_RANGE_DB / 2;
+        musicBandCeiling[k] = midpoint + MUSIC_MIN_RANGE_DB / 2;
+      }
+      // Leave room above the current peak instead of pinning it to the top.
+      musicBandCeiling[k] = Math.max(musicBandCeiling[k],
+        currentDb + MUSIC_PEAK_HEADROOM_DB);
+      var normalized = Math.max(0, (currentDb - musicBandFloor[k]) /
+        (musicBandCeiling[k] - musicBandFloor[k]));
+      musicBandMean[k] = musicEma(musicBandMean[k], normalized, dt,
+        MUSIC_MEAN_TAU);
+      var safeMean = Math.max(0.03, Math.min(0.97, musicBandMean[k]));
+      var wantedGamma = Math.log(MUSIC_TARGET_LEVEL) / Math.log(safeMean);
+      wantedGamma = Math.max(MUSIC_GAMMA_MIN,
+        Math.min(MUSIC_GAMMA_MAX, wantedGamma));
+      musicBandGamma[k] = musicEma(musicBandGamma[k], wantedGamma, dt,
+        MUSIC_GAMMA_TAU);
+      musicBandTargets[k] = Math.max(0, Math.min(1,
+        Math.pow(normalized, musicBandGamma[k])));
+    }
+  }
+
+  function musicBandTarget(index) {
+    if (!musicAnalyser || !musicFrequencies || !musicAudioContext) return 0;
+    return musicBandTargets[index] || 0;
+  }
+
+  function drawMusicVisualizer() {
+    var canvas = document.getElementById('music-visualizer');
+    var audio = document.getElementById('gall-wow-sound');
+    if (!canvas || !audio || audio.paused || audio.ended) {
+      visualizerFrame = null;
+      return;
+    }
+    var context = canvas.getContext('2d');
+    if (!context) {
+      visualizerFrame = null;
+      return;
+    }
+    if (musicAnalyser && musicFrequencies) {
+      musicAnalyser.getFloatFrequencyData(musicFrequencies);
+    }
+    var now = performance.now();
+    var dt = musicLastFrameTime ? (now - musicLastFrameTime) / 1000 : 1 / 60;
+    musicLastFrameTime = now;
+    dt = Math.max(0.001, Math.min(0.1, dt));
+    updateMusicBandTargets(dt);
+    context.clearRect(0, 0, canvas.width, canvas.height);
+    var bands = MUSIC_BANDS;
+    var gap = 1;
+    var width = (canvas.width - gap * (bands - 1)) / bands;
+    for (var i = 0; i < bands; i++) {
+      var target = musicBandTarget(i);
+      var current = musicBandLevels[i] || 0;
+      var rate = target > current ? MUSIC_ATTACK_RATE :
+        MUSIC_RELEASE_RATE;
+      musicBandLevels[i] = current + (target - current) * rate;
+      var height = Math.max(2, musicBandLevels[i] * canvas.height);
+      context.fillStyle = musicBandColor(i);
+      var x = i * (width + gap);
+      var y = canvas.height - height;
+      var radius = Math.min(1.5, width / 2, height / 2);
+      context.beginPath();
+      if (context.roundRect) {
+        context.roundRect(x, y, width, height, radius);
+      } else {
+        context.rect(x, y, width, height);
+      }
+      context.fill();
+    }
+    visualizerFrame = requestAnimationFrame(drawMusicVisualizer);
+  }
+
+  function startMusicVisualizer() {
+    initMusicVisualizer();
+    resumeMusicAudio();
+    if (visualizerFrame !== null) cancelAnimationFrame(visualizerFrame);
+    musicBandLevels.fill(0);
+    resetMusicCalibration();
+    visualizerFrame = requestAnimationFrame(drawMusicVisualizer);
+  }
+
+  function stopMusicVisualizer() {
+    if (visualizerFrame !== null) {
+      cancelAnimationFrame(visualizerFrame);
+      visualizerFrame = null;
+    }
+  }
+
+  function setGallWow(on) {
+    gallWowOn = on;
+    var image = document.getElementById('gall-emoji');
+    var button = document.getElementById('gall-toggle');
+    if (image) {
+      image.src = on ? '/gall_wow.png' : '/appicon.png';
+      image.alt = on ? 'Gall Wow' : 'Gall Cool';
+    }
+    if (button) button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function stopGallWow() {
+    gallPlayRequest += 1;
+    var audio = document.getElementById('gall-wow-sound');
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
+    }
+    setGallWow(false);
+    setMusicPopupVisible(false);
+    stopMusicVisualizer();
+  }
+
+  function toggleGallEmoji() {
+    var audio = document.getElementById('gall-wow-sound');
+    if (!audio) return;
+    if (gallWowOn) {
+      stopGallWow();
+      return;
+    }
+    var sounds = document.querySelectorAll('audio.credit-sound');
+    for (var i = 0; i < sounds.length; i++) {
+      if (sounds[i] !== audio) sounds[i].pause();
+    }
+    audio.currentTime = 0;
+    initMusicVisualizer();
+    resumeMusicAudio();
+    setGallWow(true);
+    var request = ++gallPlayRequest;
+    var result = audio.play();
+    if (result && result.catch) {
+      result.catch(function () {
+        if (request === gallPlayRequest && gallWowOn) stopGallWow();
+      });
+    }
+  }
+
+  function playCreditSound(id) {
+    var audio = document.getElementById(id);
+    if (!audio) return;
+    if (gallWowOn) stopGallWow();
+    var sounds = document.querySelectorAll('audio.credit-sound');
+    for (var i = 0; i < sounds.length; i++) sounds[i].pause();
+    audio.currentTime = 0;
+    var result = audio.play();
+    if (result && result.catch) result.catch(function () {});
+  }
+  function playMedicare4All() { playCreditSound('medicare4all-sound'); }
+  function playDinoWitLaser() { playCreditSound('dinowitlaser-sound'); }
+
+  var gallAudio = document.getElementById('gall-wow-sound');
+  var musicVolume = document.getElementById('music-volume');
+  if (gallAudio) {
+    if (musicVolume) gallAudio.volume = Number(musicVolume.value);
+    gallAudio.addEventListener('play', function () {
+      loadMusicTrackName(gallAudio);
+      setMusicPopupVisible(true);
+      startMusicVisualizer();
+    });
+    gallAudio.addEventListener('pause', function () {
+      setMusicPopupVisible(false);
+      stopMusicVisualizer();
+    });
+    gallAudio.addEventListener('ended', function () {
+      setMusicPopupVisible(false);
+      stopMusicVisualizer();
+    });
+    gallAudio.addEventListener('error', function () {
+      if (gallWowOn) stopGallWow();
+      else {
+        setMusicPopupVisible(false);
+        stopMusicVisualizer();
+      }
+    });
+  }
+  if (gallAudio && musicVolume) {
+    musicVolume.addEventListener('input', function () {
+      gallAudio.volume = Number(musicVolume.value);
+    });
+  }
 function drawVignette() {
   var host = document.getElementById('vignette');
   if (vigMode === 'credits') {
@@ -629,22 +1267,33 @@ function drawVignette() {
     var tools = [
       ['Python', 'https://www.python.org/'],
       ['pywebview', 'https://pywebview.flowrl.com/'],
+      ['Mistral 5 Nano', 'https://docs.mistral.ai/models/mistral-5-nano'],
+      ['Pi', 'https://pi.dev'],
       ['Blizzard heroprotocol', 'https://github.com/Blizzard/heroprotocol'],
       ['mpyq', 'https://github.com/ladisp/mpyq'],
       ['Heroes.StormReplayParser',
         'https://www.nuget.org/packages/Heroes.StormReplayParser'],
-      ['heroes-talents catalog',
-        'https://github.com/heroespatchnotes/heroes-talents'],
+      ['heroes-assets data', 'https://github.com/myrddraall/heroes-assets'],
+      ['Pillow', 'https://python-pillow.org/'],
       ['Heroes Profile', 'https://www.heroesprofile.com/'],
+      ['Nuitka', 'https://nuitka.net/'],
       ['PyInstaller', 'https://pyinstaller.org/']
     ];
     host.innerHTML = '<div class="panel credits">' +
-      '<img class="cicon" src="/appicon.png" alt="">' +
+      '<img class="cicon" src="/appicon.png" alt="Gall Cool emoji">' +
+      '<div class="cbanner">StormPeek</div>' +
       '<h3>Credits</h3>' +
       '<div class="csection"><div class="clabel">Built by</div>' +
       '<a class="cbig" href="https://www.heroesprofile.com/Player/Sheena%2311943/7867359/1" target="_blank" rel="noreferrer">Sheena</a></div>' +
       '<div class="csection"><div class="clabel">Shout out to</div>' +
-      '<div class="cnames"><span>MEDICARE4ALL</span><span>DinoWitLaser</span></div></div>' +
+      '<div class="cnames"><button type="button" class="creditname" ' +
+      'id="medicare4all-credit" onclick="playMedicare4All()" ' +
+      'title="Play a sound" aria-label="Play MEDICARE4ALL sound">' +
+      'MEDICARE4ALL</button>' +
+      '<button type="button" class="creditname" ' +
+      'id="dinowitlaser-credit" onclick="playDinoWitLaser()" ' +
+      'title="Play a sound" aria-label="Play DinoWitLaser sound">' +
+      'DinoWitLaser</button></div></div>' +
       '<div class="csection"><div class="clabel">Built with</div>' +
       '<div class="ctools">' +
       tools.map(function (t) {
@@ -652,7 +1301,8 @@ function drawVignette() {
           esc(t[0]) + '</a>';
       }).join('') +
       '</div></div>' +
-      '<div class="t close" onclick="closeVignette()">close</div></div>';
+      '<button type="button" class="t close" onclick="closeVignette()" ' +
+      'aria-label="Close credits">Close</button></div>';
     return;
   }
   if (vigIndex < 0 || !lastState || !lastState.match) {
@@ -732,12 +1382,15 @@ function dummyPlayers() {
   var out = [];
   for (var i = 0; i < 10; i++) {
     out.push({
-      name: '', hero: '', team: i % 2, owner: i === 1, result: null,
-      portrait: false, tag: null, color: '#e4e8f0',
-      stats: { kills: null, takedowns: null, deaths: null,
-               hero_damage: null, siege_damage: null, healing: null,
-               self_healing: null, xp: null, time_dead: null,
-               team_takedowns: null, team_level: null,
+      name: '', hero: '', skin: null, team: i % 2, owner: i === 1,
+      result: null, portrait: false, tag: null, color: '#e4e8f0',
+      stats: { kills: null, highest_kill_streak: null,
+               takedowns: null, deaths: null,
+               hero_damage: null, siege_damage: null, damage_taken: null,
+               healing: null, self_healing: null, xp: null, time_dead: null,
+               on_fire: null,
+               cc_applied: null, cc_stun: null, cc_root: null,
+               cc_silence: null, team_takedowns: null, team_level: null,
                xp_breakdown: null, talents: [] }
     });
   }
@@ -753,6 +1406,11 @@ function render(state) {
   }
   window.__hotsSid = state.server_id;
   lastState = state;
+  var gameHeading = document.getElementById('game-heading');
+  if (gameHeading) {
+    gameHeading.textContent = state.mode === 'open'
+      ? 'Selected replay' : 'Most recent game';
+  }
   var phase = state.phase || 'ready';
   var pb = document.getElementById('phasebar');
   var labels = { starting: 'starting up', loading: 'loading replay data',
@@ -798,15 +1456,21 @@ function render(state) {
   var mid = m.file || ((m.map || '') + '|' + (m.match_time_local || ''));
   var metaParts = [];
   if (m) {
-    if (m.map) metaParts.push('<span>' + esc(m.map) + '</span>');
+    if (m.map) {
+      metaParts.push('<span class="meta-map">' + esc(m.map) + '</span>');
+    }
     if (m.match_seconds != null) {
-      metaParts.push('<span>' + fmtDur(m.match_seconds) + '</span>');
+      metaParts.push('<span class="meta-duration">' +
+                     fmtDur(m.match_seconds) + '</span>');
     }
     var played = m.match_time_local || '';
     if (played) {
-      metaParts.push('<span>Played ' + esc(humanTime(played)) + '</span>');
+      metaParts.push('<span class="meta-played">Played ' +
+                     esc(humanTime(played)) + '</span>');
       var ago = agoText(played);
-      if (ago) metaParts.push('<span>' + esc(ago) + '</span>');
+      if (ago) {
+        metaParts.push('<span class="meta-ago">' + esc(ago) + '</span>');
+      }
     }
   }
   document.getElementById('matchline').innerHTML =
@@ -921,9 +1585,10 @@ function render(state) {
   var header = '<tr><th class="namecol"></th>' + COLS.map(function (col) {
     var mark = sortCol === col[0]
       ? (sortDir === 'desc' ? ' \u25bc' : ' \u25b2') : '';
-    return '<th class="sortable" title="sort" onclick="clickSort(\\'' +
-      col[0] + '\\')">' + col[1] + mark + '</th>';
-  }).join('') + '<th class="talentscol"></th></tr>';
+    var tooltip = (COL_TOOLTIPS[col[0]] || col[1]) + ' Click to sort.';
+    return '<th class="sortable" title="' + esc(tooltip) +
+      '" onclick="clickSort(\\'' + col[0] + '\\')">' + col[1] + mark + '</th>';
+  }).join('') + '</tr>';
   // The team divider only makes sense in the default team-grouped order;
   // a sort interleaves the two teams, so hide the divider while sorting.
   var firstEnemy = sortCol ? -1
@@ -944,8 +1609,15 @@ function render(state) {
   }
   function resultChip(p) {
     if (!p || !p.result) return '';
-    return ' <span class="chip ' + (p.result === 'Win' ? 'win' :
-      'loss') + '">' + esc(p.result) + '</span>';
+    var won = p.result === 'Win';
+    return ' <span class="chip ' + (won ? 'win' : 'loss') + '">' +
+      (won ? 'Won' : 'Lost') + '</span>';
+  }
+  function footerLevel(p, kills) {
+    return 'Level&nbsp;<span class="footnum">' +
+      esc(fmtShort(p && (p.stats || {}).team_level)) +
+      '</span> · <span class="footnum">' + esc(kills) +
+      '</span> kills';
   }
   var allyPlayers = players.filter(function (p) {
     return p._ally;
@@ -954,17 +1626,16 @@ function render(state) {
     return !p._ally;
   });
   var foot = '<div class="scorefoot">' +
-    '<span class="side ally">Your team ' +
-    resultChip(footAlly) +
-    '<span class="lv">Level ' +
-    fmtShort(footAlly && (footAlly.stats || {}).team_level) +
-    ' · ' + teamKills(allyPlayers) + ' kills</span></span>' +
+    '<span class="side ally"><span class="teamlabel">Your team ' +
+    resultChip(footAlly) + '</span>' +
+    '<span class="lv">' + footerLevel(footAlly,
+                                      teamKills(allyPlayers)) +
+    '</span></span>' +
     '<span class="vs">VS</span>' +
-    '<span class="side enemy">Enemy team ' +
-    resultChip(footEnemy) +
-    '<span class="lv">Level ' +
-    fmtShort(footEnemy && (footEnemy.stats || {}).team_level) +
-    ' · ' + teamKills(enemyPlayers) + ' kills</span></span></div>';
+    '<span class="side enemy"><span class="lv">' +
+    footerLevel(footEnemy, teamKills(enemyPlayers)) + '</span>' +
+    '<span class="teamlabel">Enemy team ' + resultChip(footEnemy) +
+    '</span></span></div>';
   teamsHost.innerHTML = '<div class="scorewrap"><table class="score">' +
     '<thead>' + header + '</thead><tbody>' + rows + '</tbody></table>' +
     '</div>' + foot;
@@ -973,6 +1644,7 @@ function render(state) {
   var colors = {};
   players.forEach(function (p) { colors[p.name] = p.color; });
   fitScoreTable();
+  positionMusicPopup();
   chatHost.innerHTML = (state.messages || []).map(function (msg) {
     return '<div class="msg"><span class="t">[' + esc(msg.t) + ']</span> ' +
       '<span class="s" style="color:' + esc(colors[msg.sender] ||
@@ -990,7 +1662,10 @@ function render(state) {
 }
 document.getElementById('vignette').addEventListener('click',
   function (e) { if (e.target === this) closeVignette(); });
-window.addEventListener('resize', fitScoreTable);
+window.addEventListener('resize', function () {
+  fitScoreTable();
+  positionMusicPopup();
+});
 var pollFails = 0;
 function poll() {
   fetch('/api/state').then(function (r) { return r.json(); })
@@ -1007,6 +1682,14 @@ poll();
 </body>
 </html>
 """
+
+# Keep raw replay IDs in the cache. Embed the local catalog so cached
+# matches and offline releases use the same display names.
+_SKIN_NAMES_JSON = json.dumps(SKIN_NAMES, ensure_ascii=True).replace(
+    '<', '\\u003c')
+PAGE = PAGE.replace(
+    'var SKIN_NAMES = {};',
+    'var SKIN_NAMES = %s;' % _SKIN_NAMES_JSON, 1)
 
 
 class Watcher:
@@ -1049,22 +1732,28 @@ class Watcher:
             json.dump(data, handle)
 
     def refresh_tags(self, path, players):
-        """BattleTags per replay, cached and read through the .NET helper."""
-        entry = self._load_json(TAG_CACHE_PATH, {}).get(path)
+        """BattleTags and party values per replay, cached from .NET."""
+        cache = self._load_json(TAG_CACHE_PATH, {})
+        if cache.get('__version__') != TAG_CACHE_VERSION:
+            cache = {}
+        entry = cache.get(path)
         if entry is None:
             try:
                 from hots import read_battletags
                 entry = read_battletags(path)
             except Exception:
-                entry = {}
-            cache = self._load_json(TAG_CACHE_PATH, {})
+                entry = []
+            if not isinstance(entry, list):
+                entry = []
             cache[path] = entry
+            cache['__version__'] = TAG_CACHE_VERSION
             self._save_json(TAG_CACHE_PATH, cache)
         by_name = {row.get('name'): row for row in entry}
         for player in players:
             row = by_name.get(player['name'])
             player['tag'] = row.get('battle_tag') if row else None
             player['owner'] = bool(row.get('owner')) if row else False
+            player['tandem'] = row.get('party_value') if row else None
 
     def attach_stats(self, path, players):
         """Final scoreboard numbers and talent choices per player."""
@@ -1122,11 +1811,13 @@ class Watcher:
             self.state['mode'] = mode
             self.state['pinned_name'] = (os.path.basename(self.pinned)
                                          if self.pinned else None)
-            if mode == 'open' and self.pinned:
-                # Show the loading indicator the moment the pin lands; the
-                # decode starts on the next wake and clears it. The page
-                # re-polls as soon as the switch call returns, so the
-                # indicator cannot miss the window before the decode.
+            if mode == 'last':
+                # Last can change the replay even when the new decode is
+                # cached. Enter loading now so the browser can paint the
+                # animation before the watcher finishes.
+                self.state['status'] = 'loading replay data'
+                self.state['phase'] = 'loading'
+            elif mode == 'open' and self.pinned:
                 self.state['status'] = 'parsing %s' % self.state['pinned_name']
                 self.state['phase'] = 'loading'
             # Force the next poll to parse whatever the new mode points at,
@@ -1181,18 +1872,19 @@ class Watcher:
         cached = self.match_cache.get(sig)
         if cached is None and key in disk:
             # Reuse the decoded match from a previous run; the replay file
-            # is immutable once written.
-            cached = (disk[key][0], disk[key][1])
+            # is immutable once written. Entries from before skin extraction
+            # need one decode to add the new player field.
+            disk_metadata = disk[key][0]
+            disk_players = disk_metadata.get('players') or []
+            if all('skin' in player for player in disk_players):
+                cached = (disk_metadata, disk[key][1])
+        # Show loading for every new match, including cached decodes that
+        # still need tag or scoreboard work.
+        with self.lock:
+            self.state['status'] = 'parsing %s' % os.path.basename(path)
+            self.state['phase'] = 'loading'
         if cached is None:
-            # Show the loading dimmer and the ghost emoji for the whole
-            # decode, in Last and Open modes alike; a pinned replay is
-            # already complete, so the file-changed branch never runs.
-            with self.lock:
-                self.state['status'] = 'parsing %s' % os.path.basename(path)
-                self.state['phase'] = 'loading'
             metadata, messages = load_replay(path)
-            self._set_status('reading battle tags')
-            self.refresh_tags(path, metadata['players'])
             self._set_status('building the scoreboard')
             self.attach_stats(path, metadata['players'])
             cached = (metadata, messages)
@@ -1202,6 +1894,22 @@ class Watcher:
                 self.match_cache.clear()
             self.match_cache[sig] = cached
         metadata, messages = cached
+        # Older cached rows may not contain the CC, fire, streak, or
+        # damage-taken tracks. Refresh them without decoding the replay again.
+        required_stats = ('cc_applied', 'on_fire', 'highest_kill_streak',
+                          'damage_taken')
+        if any(any(key not in (player.get('stats') or {})
+                   for key in required_stats)
+               for player in metadata['players']):
+            self._set_status('building the scoreboard')
+            self.attach_stats(path, metadata['players'])
+            disk[key] = [metadata, messages]
+            self._save_match_cache(disk)
+            self.match_cache[sig] = cached
+        # Cached decodes may predate party extraction. Refresh the small
+        # tag cache even when the replay itself does not need decoding.
+        self._set_status('reading battle tags')
+        self.refresh_tags(path, metadata['players'])
         colored = []
         color_by_name = {p['name']: p['color'] for p in metadata['players']}
         for message in messages:
@@ -1252,7 +1960,22 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         target = urlparse(self.path).path
-        if target == '/api/state':
+        if target == '/api/audio-metadata':
+            query = parse_qs(urlparse(self.path).query)
+            filename = (query.get('file') or [''])[0]
+            name = os.path.basename(filename)
+            path = os.path.join(AUDIO_DIR, name)
+            if (not filename or name != filename or
+                    os.path.splitext(name)[1].lower()
+                    not in AUDIO_CONTENT_TYPES or not os.path.isfile(path)):
+                self.send_response(404)
+                self.end_headers()
+                return
+            body = json.dumps(
+                {'title': read_audio_title(path)}, ensure_ascii=False).encode(
+                    'utf-8')
+            self._send(body, 'application/json; charset=utf-8')
+        elif target == '/api/state':
             with self.watcher.lock:
                 body = json.dumps(self.watcher.state).encode('utf-8')
             self._send(body, 'application/json')
@@ -1281,6 +2004,18 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_response(404)
                 self.end_headers()
+        elif target.startswith('/audio/'):
+            name = os.path.basename(target)
+            path = os.path.join(AUDIO_DIR, name)
+            content_type = AUDIO_CONTENT_TYPES.get(
+                os.path.splitext(name)[1].lower())
+            if content_type and os.path.isfile(path):
+                with open(path, 'rb') as handle:
+                    body = handle.read()
+                self._send(body, content_type)
+            else:
+                self.send_response(404)
+                self.end_headers()
         elif target.startswith('/emoji/'):
             name = os.path.basename(target)
             path = os.path.join(EMOJI_DIR, name)
@@ -1296,29 +2031,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_response(404)
                 self.end_headers()
         elif target.startswith('/talenticon/'):
-            name = os.path.basename(target)
+            name = os.path.basename(unquote(target))
             path = os.path.join(TALENT_ICON_DIR, name)
-            if not os.path.exists(path):
-                try:
-                    req = urllib.request.Request(
-                        TALENT_ICON_URL + urllib.request.quote(name),
-                        headers={'User-Agent': 'HotsSpy'})
-                    with urllib.request.urlopen(req, timeout=10) as resp:
-                        data = resp.read()
-                    os.makedirs(TALENT_ICON_DIR, exist_ok=True)
-                    with open(path, 'wb') as handle:
-                        handle.write(data)
-                except Exception:
-                    self.send_response(404)
-                    self.end_headers()
-                    return
+            if not name.lower().endswith('.webp') or not os.path.isfile(path):
+                self.send_response(404)
+                self.end_headers()
+                return
             with open(path, 'rb') as handle:
                 body = handle.read()
-            self.send_response(200)
-            self.send_header('Content-Type', 'image/png')
-            self.send_header('Content-Length', str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
+            self._send(body, 'image/webp')
         elif target.startswith('/portrait/hero/'):
             name = target[len('/portrait/hero/'):-4]
             body = heroassets.load(name)
@@ -1327,8 +2048,10 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.send_response(404)
                 self.end_headers()
-        elif target == '/appicon.png':
-            path = bundle_path('assets', 'app_icon.png')
+        elif target in ('/appicon.png', '/gall_wow.png'):
+            name = ('app_icon.png' if target == '/appicon.png'
+                    else 'gall_wow.png')
+            path = bundle_path('assets', name)
             if os.path.exists(path):
                 with open(path, 'rb') as handle:
                     body = handle.read()

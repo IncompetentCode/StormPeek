@@ -1,18 +1,9 @@
 # Build the release with Nuitka (standalone directory). Publishes to
-# dist\StormPeek\StormPeek.exe bundling the fonts, portraits, emoji,
-# talent tables, the pywebview js and dll files and the .NET tag helper.
+# dist\StormPeek\StormPeek.exe with all required files beside it.
+# The Nuitka executable is used directly; no separate launcher is needed.
 # Requires nuitka in the venv; Nuitka finds the MSVC compiler itself.
 #
-# Layout: the root holds a single loader exe (dev/boot.c); the entire
-# Nuitka build, untouched, goes to app\. The loader exists because the OS
-# resolves the app's python312.dll import from the executable's own
-# directory before any code runs, and that DLL must not sit in the root.
-# Keeping the build intact in app\ means every default search path, which
-# is the executable's own directory, resolves without runtime fix-ups.
-#
-# Nuitka won the switch over PyInstaller on VirusTotal: the PyInstaller
-# build flagged three engines, the Nuitka build is clean. The old
-# PyInstaller build remains in dev/build_release_pyinstaller.ps1 and
+# The PyInstaller fallback remains in dev/build_release_pyinstaller.ps1 and
 # publishes to dist-pyinstaller.
 #
 # The heroprotocol protocol files ship as data, as in the PyInstaller
@@ -27,16 +18,20 @@
 # data-dir on purpose: Nuitka's standalone DLL collector already picks
 # up its x64 binaries, and a raw dir would conflict with them.
 #
-# Version info and the manifest: the loader exe takes both from
-# dev/boot.rc (which includes dev/app.manifest). The app exe takes its
-# version info from the Nuitka options below, and the build replaces the
-# manifest Nuitka embeds by default with dev/app.manifest through
-# mt.exe, so both exes carry the same manifest.
+# Version info and the manifest: Nuitka takes the version info from the
+# options below. The build replaces the default manifest Nuitka embeds
+# with dev/app.manifest through mt.exe.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $py = Join-Path $root '.venv\Scripts\python.exe'
 $sp = & $py -c "import sysconfig; print(sysconfig.get_paths()['purelib'])"
 $hpv = & $py -c "import heroprotocol.versions, os; print(os.path.dirname(heroprotocol.versions.__file__))"
+
+# Rebuild the helper so the bundled binary includes party values.
+& dotnet build "$root\tools\TagDump\TagDump.csproj" -c Release --nologo
+if ($LASTEXITCODE -ne 0) {
+    throw "tag helper build failed with exit code $LASTEXITCODE"
+}
 
 # Stage the recent protocol builds, same as dev/build_release.ps1.
 $stage = Join-Path $root 'build\protoset'
@@ -67,16 +62,21 @@ for f in os.listdir(vp):
     --include-raw-dir="$stage=heroprotocol/versions" `
     --include-data-dir="$root\assets\fonts=assets/fonts" `
     --include-data-dir="$root\assets\hero_portraits=assets/hero_portraits" `
+    --include-data-dir="$root\assets\talent_icons=assets/talent_icons" `
     --include-data-dir="$root\assets\emoji=assets/emoji" `
+    --include-data-dir="$root\assets\audio=assets/audio" `
     --include-raw-dir="$root\tools\TagDump\bin\Release\net10.0=tools/TagDump/bin/Release/net10.0" `
     --include-data-dir="$sp\webview\js=webview/js" `
     --include-data-dir="$sp\webview\lib=webview/lib" `
     --include-data-files="$root\assets\app_icon.ico=assets/app_icon.ico" `
     --include-data-files="$root\assets\app_icon.png=assets/app_icon.png" `
+    --include-data-files="$root\assets\gall_wow.png=assets/gall_wow.png" `
     --include-data-files="$root\assets\talent_names.json=assets/talent_names.json" `
     --include-data-files="$root\assets\talent_icons.json=assets/talent_icons.json" `
     --include-data-files="$root\assets\talent_desc.json=assets/talent_desc.json" `
+    --include-data-files="$root\assets\skin_names.json=assets/skin_names.json" `
     --include-module=heroprotocol.decoders `
+    --include-module=audio_metadata `
     --include-module=six `
     --include-module=mpyq `
     --include-module=clr `
@@ -89,49 +89,27 @@ if ($LASTEXITCODE -ne 0) {
     throw "nuitka build failed with exit code $LASTEXITCODE"
 }
 
-# Publish into dist\StormPeek: the loader in the root and the entire
-# Nuitka build, untouched, in app\.
+# Publish the Nuitka output directly. Its executable and DLLs stay together,
+# so no custom loader is required.
 $built = Join-Path $root 'build\nuitka\hots.dist'
 $dist = Join-Path $root 'dist\StormPeek'
 
 if (Test-Path $dist) {
     Remove-Item $dist -Recurse -Force
 }
-New-Item -ItemType Directory -Path $dist | Out-Null
-Move-Item $built (Join-Path $dist 'app')
+New-Item -ItemType Directory -Path (Split-Path -Parent $dist) -Force | Out-Null
+Move-Item $built $dist
 
 # Replace the default manifest Nuitka embeds with the shared one. mt.exe
-# ships with the Windows SDK next to rc.exe but is not on PATH after
-# vcvars, so pick the newest SDK x64 copy.
+# ships with the Windows SDK; pick the newest x64 copy.
 $mt = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\mt.exe" |
     Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
 if (-not $mt) { throw "mt.exe not found under the Windows SDK" }
 & $mt /nologo /manifest "$root\dev\app.manifest" `
-    "/outputresource:$dist\app\StormPeek.exe;1"
+    "/outputresource:$dist\StormPeek.exe;1"
 if ($LASTEXITCODE -ne 0) { throw "manifest embed failed" }
 
-# Compile the loader into the root. Import the vcvars environment so rc and
-# cl run directly; vswhere locates the toolchain.
-$vswhere = Join-Path ${env:ProgramFiles(x86)} `
-    'Microsoft Visual Studio\Installer\vswhere.exe'
-$vsPath = (& $vswhere -latest -property installationPath)
-$vcvars = Join-Path $vsPath 'VC\Auxiliary\Build\vcvars64.bat'
-cmd /c "`"$vcvars`" >nul 2>&1 && set" | ForEach-Object {
-    if ($_ -match '^([^=]+)=(.*)$') {
-        Set-Item -Path "env:$($matches[1])" -Value $matches[2]
-    }
-}
-
-Push-Location $root
-try {
-    & rc /nologo /fo "$root\build\boot.res" "$root\dev\boot.rc"
-    if ($LASTEXITCODE -ne 0) { throw "resource compile failed" }
-    & cl /nologo /O2 /W3 /Fe"$dist\StormPeek.exe" "$root\dev\boot.c" `
-        "$root\build\boot.res" /link /SUBSYSTEM:WINDOWS user32.lib
-    if ($LASTEXITCODE -ne 0) { throw "loader compile failed" }
-    Remove-Item "$root\boot.obj" -ErrorAction SilentlyContinue
-} finally {
-    Pop-Location
-}
+Copy-Item "$root\LICENSE" "$dist\LICENSE"
+Copy-Item "$root\THIRD_PARTY_NOTICES.md" "$dist\THIRD_PARTY_NOTICES.md"
 
 Write-Output "release built at $dist\StormPeek.exe"

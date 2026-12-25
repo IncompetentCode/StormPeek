@@ -8,7 +8,9 @@ in Chromium through Playwright and drives every vignette path: talents
 open and backdrop close, credits open and close-link close, alternating
 reopens, a stale index, and the onclick attributes themselves. State
 assertions read vigMode and vigIndex, the invariant a future vignette
-must not break. The test leaves no instance running.
+must not break. It also checks that the music popup appears left of Last,
+changes volume, and fades out when the track stops, and that the icon has
+no title tooltip. The test leaves no instance running.
 """
 
 import json
@@ -101,6 +103,20 @@ def test_static_page(port):
           and 'openCredits(' not in html)
     check('page uses the single open path',
           "openVignette('credits')" in html and 'openVignette(' in html)
+    for name in ('medicare4all', 'dinowitlaser'):
+        try:
+            with urllib.request.urlopen(
+                    'http://127.0.0.1:%d/audio/%s.mp3' % (port, name),
+                    timeout=5) as res:
+                payload = res.read()
+                content_type = res.headers.get_content_type()
+            with open(os.path.join(ROOT, 'assets', 'audio',
+                                   '%s.mp3' % name), 'rb') as handle:
+                expected = handle.read()
+            check('bundled %s sound is served' % name,
+                  content_type == 'audio/mpeg' and payload == expected)
+        except Exception as error:
+            check('bundled %s sound is served' % name, False, str(error))
 
 
 def test_page(port):
@@ -108,22 +124,118 @@ def test_page(port):
 
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        page = browser.new_page()
+        page = browser.new_page(viewport={'width': 1280, 'height': 720})
         errors = []
         page.on('pageerror', lambda error: errors.append(str(error)))
         try:
             page.goto('http://127.0.0.1:%d/' % port)
-            # The talents button is drawn once the scoreboard renders.
+            # Hero names are the talent controls once the scoreboard renders.
             check('scoreboard renders',
                   bool(wait_for(
                       lambda: page.evaluate(
-                          "document.querySelectorAll('.toggle').length "
+                          "document.querySelectorAll('table.score .hero').length "
                           '> 0'), 40)))
+            header_height_before_music = page.evaluate(
+                "document.querySelector('header').getBoundingClientRect().height")
+            initial_gall = (
+                page.locator('#gall-emoji').get_attribute('src')
+                == '/appicon.png'
+                and page.locator('#gall-toggle').evaluate(
+                    "e => !e.hasAttribute('title')"))
+            page.click('#gall-toggle')
+            check('Gall Cool toggles to Gall Wow and plays bundled music',
+                  initial_gall and bool(wait_for(
+                      lambda: page.evaluate(
+                          "gallWowOn && "
+                          "document.getElementById('gall-wow-sound').currentTime > 0 && "
+                          "!document.getElementById('gall-wow-sound').paused && "
+                          "document.getElementById('music-popup').classList.contains('show')"),
+                      10))
+                  and page.locator('#gall-emoji').get_attribute('src')
+                  == '/gall_wow.png'
+                  and page.locator('#gall-toggle').evaluate(
+                      "e => !e.hasAttribute('title')"))
+            check('music popup sits left of Last and has a volume slider',
+                  page.locator('#music-popup').evaluate(
+                      "e => e.classList.contains('show')")
+                  and page.evaluate("""() => {
+                    const popup = document.getElementById('music-popup')
+                      .getBoundingClientRect();
+                    const last = document.getElementById('btn-last')
+                      .getBoundingClientRect();
+                    return popup.right <= last.left;
+                  }""")
+                  and page.locator('#music-volume').count() == 1)
+            check('music popup does not stretch the title bar',
+                  abs(page.evaluate(
+                      "document.querySelector('header').getBoundingClientRect().height")
+                      - header_height_before_music) < 1)
+            check('visualizer has 40 smooth logarithmic pastel bands',
+                  page.evaluate("""() => {
+                    const canvas = document.getElementById('music-visualizer');
+                    const firstRatio = musicBandFrequency(10, 12000) /
+                      musicBandFrequency(0, 12000);
+                    const secondRatio = musicBandFrequency(20, 12000) /
+                      musicBandFrequency(10, 12000);
+                    return canvas.width === 160 && canvas.height === 32
+                      && MUSIC_BANDS === 40 && musicBandLevels.length === 40
+                      && MUSIC_FFT_SIZE === 4096
+                      && musicAnalyser.fftSize === MUSIC_FFT_SIZE
+                      && musicFrequencies instanceof Float32Array
+                      && musicBandTargets.length === MUSIC_BANDS
+                      && musicBandFloor.length === MUSIC_BANDS
+                      && musicBandCeiling.length === MUSIC_BANDS
+                      && Math.abs(firstRatio - secondRatio) < 0.000001
+                      && MUSIC_ATTACK_RATE > MUSIC_RELEASE_RATE
+                      && musicBandColor(0) !== musicBandColor(20);
+                  }"""))
+            page.locator('#music-volume').evaluate(
+                "e => { e.value = '0.35'; "
+                "e.dispatchEvent(new Event('input', {bubbles: true})); }")
+            check('music volume slider controls playback',
+                  abs(page.evaluate(
+                      "document.getElementById('gall-wow-sound').volume")
+                      - 0.35) < 0.001)
+            page.click('#gall-toggle')
+            check('Gall Cool restores and stops bundled music',
+                  bool(wait_for(
+                      lambda: page.evaluate(
+                          "gallWowOn === false && "
+                          "document.getElementById('gall-wow-sound').paused && "
+                          "document.getElementById('gall-wow-sound').currentTime === 0 && "
+                          "getComputedStyle(document.getElementById('music-popup')).display === 'none'"),
+                      3))
+                  and page.locator('#gall-emoji').get_attribute('src')
+                  == '/appicon.png')
+            check('table has no separate Talents buttons',
+                  page.evaluate(
+                      "document.querySelectorAll('table.score .toggle').length")
+                  == 0)
+            check('footer keeps the compact team summary',
+                  page.locator('.scorefoot .side').count() == 2
+                  and page.locator('.scorefoot .teamcard').count() == 0
+                  and page.locator('.scorefoot .lv').count() == 2)
+            fit_results = []
+            for width, height in ((1280, 720), (1540, 866), (1600, 900)):
+                page.set_viewport_size({'width': width, 'height': height})
+                page.wait_for_timeout(150)
+                fit_results.append(page.evaluate("""() => {
+                  const host = document.getElementById('teams');
+                  const table = document.querySelector('table.score');
+                  const foot = document.querySelector('.scorefoot');
+                  return host.scrollHeight <= host.clientHeight
+                    && host.scrollWidth <= host.clientWidth
+                    && table.scrollWidth <= table.clientWidth
+                    && foot.scrollWidth <= foot.clientWidth;
+                }"""))
+            page.set_viewport_size({'width': 1280, 'height': 720})
+            check('scoreboard fits all tested viewports', all(fit_results),
+                  repr(fit_results))
 
             onclick = page.evaluate(
-                "document.querySelector('.toggle')"
+                "document.querySelector('table.score .hero')"
                 ".getAttribute('onclick')")
-            check('talents button calls the single open path',
+            check('hero name calls the single open path',
                   bool(onclick) and onclick.startswith(
                       "openVignette('talents', ")
                   and onclick.endswith(')'), repr(onclick))
@@ -136,8 +248,24 @@ def test_page(port):
             check('page loaded without script errors',
                   not errors, '; '.join(errors[:3]))
 
-            # Talents: open, then close by clicking the backdrop itself.
-            page.click('.toggle')
+            page.hover('#helpbtn')
+            check('help hover shows replay notes without a vignette',
+                  page.evaluate(
+                      "getComputedStyle(document.getElementById('replay-help'))"
+                      ".display") == 'block'
+                  and page.evaluate('vigMode') is None
+                  and page.evaluate(
+                      "!!document.querySelector('#replay-help br')")
+                  and 'automatically' in page.text_content('#replay-help')
+                  and 'incomplete' in page.text_content('#replay-help'))
+            page.mouse.move(0, 0)
+            check('help popup hides after hover',
+                  page.evaluate(
+                      "getComputedStyle(document.getElementById('replay-help'))"
+                      ".display") == 'none')
+
+            # Talents: open from the hero name, then close on the backdrop.
+            page.click('table.score .hero')
             check('talents open sets mode and index',
                   page.evaluate('vigMode') == 'talents'
                   and page.evaluate('vigIndex') == 0)
@@ -161,6 +289,20 @@ def test_page(port):
                   page.evaluate('vigMode') == 'credits'
                   and page.evaluate(
                       "!!document.querySelector('#vignette .panel.credits')"))
+            page.click('#medicare4all-credit')
+            check('MEDICARE4ALL click plays bundled audio',
+                  bool(wait_for(lambda: page.evaluate(
+                      "document.getElementById('medicare4all-sound')"
+                      ".currentTime > 0 && "
+                      "!document.getElementById('medicare4all-sound').paused"),
+                      5)))
+            page.click('#dinowitlaser-credit')
+            check('DinoWitLaser click plays bundled audio',
+                  bool(wait_for(lambda: page.evaluate(
+                      "document.getElementById('dinowitlaser-sound')"
+                      ".currentTime > 0 && "
+                      "!document.getElementById('dinowitlaser-sound').paused"),
+                      5)))
             page.click('#vignette .panel.credits .t.close')
             check('close link clears the state',
                   page.evaluate('vigMode') is None
@@ -168,11 +310,11 @@ def test_page(port):
 
             # Alternating reopens: every close leaves clean state, so the
             # next open is consistent.
-            page.click('.toggle')
+            page.click('table.score .hero')
             page.evaluate('closeVignette()')
             page.click("button[title='credits']")
             page.evaluate('closeVignette()')
-            page.click('.toggle')
+            page.click('table.score .hero')
             check('alternating reopens stay consistent',
                   page.evaluate('vigMode') == 'talents'
                   and page.evaluate('vigIndex') == 0)

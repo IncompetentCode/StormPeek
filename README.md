@@ -1,100 +1,66 @@
 # StormPeek
 
-A desktop companion for Heroes of the Storm. It shows your most recent match
-next to the replay chat, laid out like the in-game score screen, and can
-extract chat, battle tags and win rates from your saved replay library.
+StormPeek is a Windows desktop dashboard for Heroes of the Storm replays.
+It shows match stats, talents, experience, and replay chat without reading
+the game screen.
 
 ![StormPeek dashboard](docs/screenshot.png)
 
 ## Requirements
 
-- Windows with a Heroes of the Storm client installed.
-- Python 3.12 or newer. The project ships a virtualenv in `.venv`.
-- .NET SDK, only to build the BattleTag helper in `tools/TagDump`.
+- Windows with Heroes of the Storm installed.
+- For development: Python 3.12+, the .NET SDK, and Pillow for talent asset
+  updates.
+- For release builds: Visual Studio C++ build tools and the Windows SDK.
+- The release also needs Edge WebView2 and the .NET runtime.
 
-## Setup
+## Run
+
+    hotspy-live.bat
+
+To watch another replay folder:
+
+    python hots.py PATH
+
+## Development
 
     python setup.py
+    powershell -NoProfile -File dev/build_release.ps1
 
-Installs dependencies, syncs the heroprotocol protocol tables, builds the tag
-helper and downloads the hero portrait set. Every step is safe to re-run.
+To rebuild the current talent tables and bundled WebP icons:
 
-Then build the talent name table once (needs network, safe to re-run):
+    python dev/fetch_talent_names.py --force
 
-    python dev/fetch_talent_names.py
+To rebuild the local skin and tint display-name catalog:
 
-## Running
+    python dev/fetch_skin_names.py --force
 
-    hotspy-live.bat                 # dashboard in its own fixed-size window
-    powershell -NoProfile -File dev/launch_windowed.ps1   # dev restart with window
-    python hots.py PATH ...         # dashboard watching another folder
+The release is written to `dist/StormPeek`. Build output, caches, and replay
+data are ignored by Git. See `HANDOFF.md` for testing and architecture
+details.
 
-The dashboard opens as a native 1280x720 window and serves the page on
-localhost; the bound port is written to `data/dashboard_port.txt`. One
-instance runs per installation; launching again brings the running window
-to the front. The dev copy and the release build keep separate data under
-`data/` and `%LOCALAPPDATA%\HotsSpy`, so they can run side by side.
+## Credits
 
-`python hots.py PATH ...` opens the dashboard for another folder; with no
-argument it watches the documents folder. The dashboard is the whole
-interface: the earlier text, JSON and CSV extraction modes and the older
-Tkinter watch window were removed because the UI covers what they did.
+Built by [Sheena](https://www.heroesprofile.com/Player/Sheena%2311943/7867359/1).
 
-## The interface
+Shout out to MEDICARE4ALL and DinoWitLaser.
 
-The stage fills the window. While a replay loads, a dimmed overlay and an
-animated Ghost Boogie emoji are shown, then fade out as the data arrives.
+Built with [Python](https://www.python.org/),
+[pywebview](https://pywebview.flowrl.com/),
+[Mistral 5 Nano](https://docs.mistral.ai/models/mistral-5-nano),
+[Pi](https://pi.dev),
+[Blizzard heroprotocol](https://github.com/Blizzard/heroprotocol),
+[mpyq](https://github.com/ladisp/mpyq),
+[Heroes.StormReplayParser](https://www.nuget.org/packages/Heroes.StormReplayParser),
+[heroes-assets data](https://github.com/myrddraall/heroes-assets),
+[Nexus Compendium skin names](https://nexuscompendium.com/skins),
+[Pillow](https://python-pillow.org/),
+[Heroes Profile](https://www.heroesprofile.com/),
+[Nuitka](https://nuitka.net/), and
+[PyInstaller](https://pyinstaller.org/).
 
-- Score table (left), modelled on the in-game Tab screen. Rows are tinted by
-  team relative to the recording player (your team on top, blue; enemy below,
-  red), with a glowing outline around your own row. Columns show kill
-  participation, kills, takedowns, deaths, hero damage, siege damage, healing
-  (to allies), self-healing, experience, time spent dead and mercenary camps
-  captured; the column leader is highlighted. Clicking a column header sorts
-  it (descending, then ascending, then off). Award badges appear next to the
-  hero name and explain themselves on hover. The battle tag shows only its
-  numeric suffix; clicking it copies the full tag.
-- Experience table (top right) compares the two teams on minion, creep,
-  structure, hero and trickle XP plus totals and the level 10/20 timings, with
-  a signed Diff column (green when ahead, red when behind; inverted for the
-  level timers).
-- Replay chat (right), colour coded per player.
-- The talents button opens a vignette listing that player's talent choices by
-  level, with icon, name and in-game description.
+## License
 
-Headings use Metronic for Blizzard and body text Myriad Pro, both served from
-`assets/fonts/`. Portraits link to each player's Heroes Profile page.
-
-## How data is collected
-
-Read-only, from the replay file; nothing is written to the game.
-
-- Scoreboard numbers are named per-player tracks in `SScoreResultEvent`; the
-  last event wins. `kills` is the SoloKill track, healing is the sum of the
-  Healing and SelfHealing tracks. See `SCORE_STATUSES` in `hots.py`.
-- Talent choices come from `TalentChosen` events; names are resolved from
-  `assets/talent_names.json` (built by `dev/fetch_talent_names.py`).
-- `.StormReplay` files are MPQ archives read with `mpyq` and decoded with
-  Blizzard's `heroprotocol`; `setup.py` refreshes the protocol tables.
-- Chat is merged from the game and message event streams.
-- Battle tags come from `replay.server.battlelobby` via the .NET helper and
-  are cached in `data/battletags.json`.
-
-## Layout
-
-- `hots.py`, `webui.py`, `heroassets.py` — the application.
-- `assets/` — fonts, portraits, emoji and talent tables (committed).
-- `data/` — writable caches and the talent icon download cache (ignored).
-- `dev/` — development-only utilities and launch scripts.
-- `tools/TagDump` — the .NET BattleTag helper.
-- `dist/StormPeek/` — the release build folder (see `dev/build_release.ps1`).
-
-## Notes
-
-- Lifetime rank and win rate are not fetched; clicking a portrait opens the
-  player's Heroes Profile page. `dev/heroesprofile.py` is kept but unused.
-- `watch_errors.log` is written when a dashboard callback raises.
-- `startup_errors.log` is written when the app fails; under `pythonw` a
-  message box also shows the log path.
-- The release build bundles the assets and the tag helper; it still needs the
-  Edge WebView2 runtime for the window and the .NET runtime for battle tags.
+StormPeek's original source code is licensed under the MIT License. See
+`LICENSE`. Third-party libraries and bundled assets retain their own terms;
+see `THIRD_PARTY_NOTICES.md`.

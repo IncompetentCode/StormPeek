@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """One-time setup for HotsSpy.
 
-1. Installs Python dependencies (mpyq, heroprotocol, six).
+1. Installs Python dependencies, including Pillow for talent asset updates.
 2. Syncs protocol definition files from the Blizzard/heroprotocol GitHub
    repository. The PyPI release ships protocol tables that stop at game
    build 91756; newer replays need the files from the repository master.
@@ -45,7 +45,7 @@ def sync_protocols():
 
 
 def build_tags_helper():
-    """Build the .NET helper that reads BattleTags from replays."""
+    """Build the .NET helper that reads BattleTags and party values."""
     import shutil
     import subprocess
 
