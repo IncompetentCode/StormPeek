@@ -1,30 +1,55 @@
 # StormPeek
 
-StormPeek is a Windows desktop dashboard for Heroes of the Storm replays.
-It shows match stats, talents, experience, and replay chat without reading
-the game screen.
+Clicked off the score screen by mistake?
+Don't want to load a replay just to look up one thing?
+Too lazy to open up heroesprofile.com?
+Ever wonder what the enemy team was saying about you behind your back?
 
-![StormPeek dashboard](docs/screenshot.png)
+StormPeek has you covered. It's a Windows desktop dashboard for Heroes of
+the Storm that parses replay files and shows match stats, talents,
+experience, and replay chat.
+
+No telemetry, no ads, open source.
+
+![StormPeek dashboard showing a completed match](docs/screenshot.webp)
 
 ## Requirements
 
 - Windows with Heroes of the Storm installed.
-- For development: Python 3.12+, the .NET SDK, and Pillow for talent asset
-  updates.
-- For release builds: Visual Studio C++ build tools and the Windows SDK.
-- The release also needs Edge WebView2 and the .NET runtime.
+- For the packaged app: [Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)
+  and the [.NET 10 Runtime](https://dotnet.microsoft.com/download/dotnet/10.0).
+  The .NET runtime is needed by the bundled BattleTag helper.
+- For development only: Python 3.12+, the .NET SDK, and Pillow for talent
+  asset updates.
+- For release builds only: Visual Studio C++ build tools and the Windows SDK.
 
-## Run
+## Run the packaged app
 
-    hotspy-live.bat
+1. Download and extract the complete `StormPeek` release folder. Keep
+   `StormPeek.exe` and all accompanying files together. In the repository,
+   the package is `dist/StormPeek`.
+2. Install Edge WebView2 Runtime and the .NET 10 Runtime if they are not
+   already installed.
+3. Double-click `StormPeek.exe` (`dist/StormPeek/StormPeek.exe` in the
+   repository).
 
-To watch another replay folder:
-
-    python hots.py PATH
+The app opens the newest replay in the Heroes of the Storm documents folder.
+Use **Open** to choose a replay from another folder, and **Last** to return
+to the newest replay. Python and the development tools are not needed when
+you use the packaged app.
 
 ## Development
 
+For a source checkout, install the development requirements and run:
+
     python setup.py
+    python hots.py [PATH]
+
+`hotspy-live.bat` is the development launcher. It is not needed for the
+packaged app.
+
+To build the release:
+
     powershell -NoProfile -File dev/build_release.ps1
 
 To rebuild the current talent tables and bundled WebP icons:
