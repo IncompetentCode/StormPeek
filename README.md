@@ -13,6 +13,8 @@ No telemetry, no ads, open source.
 
 ![StormPeek dashboard showing a completed match](docs/screenshot.webp)
 
+See [CHANGELOG.md](CHANGELOG.md) for release history.
+
 ## Requirements
 
 - Windows with Heroes of the Storm installed.
@@ -33,6 +35,10 @@ No telemetry, no ads, open source.
 3. Double-click `StormPeek.exe` (`dist/StormPeek/StormPeek.exe` in the
    repository).
 
+> **Antivirus note:** The VirusTotal/Microsoft Defender
+> `Trojan:Win32/Wacatac.B!ml` detection for `StormPeek.exe` is being reviewed
+> as a false positive. Resolution is in progress.
+
 The app opens the newest replay in the Heroes of the Storm documents folder.
 Use **Open** to choose a replay from another folder, and **Last** to return
 to the newest replay. Python and the development tools are not needed when
@@ -45,7 +51,7 @@ For a source checkout, install the development requirements and run:
     python setup.py
     python hots.py [PATH]
 
-`hotspy-live.bat` is the development launcher. It is not needed for the
+`stormpeek-dev.bat` is the development launcher. It is not needed for the
 packaged app.
 
 To build the release:

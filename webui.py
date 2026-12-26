@@ -117,12 +117,6 @@ PAGE = """<!DOCTYPE html>
   main.fadein { animation: contentfade 0.45s ease; }
   .loademoji img { width: 200px; height: auto; image-rendering: pixelated; }
   @keyframes spin { to { transform: rotate(360deg); } }
-  /* A two-keyframe pulse run with alternate so each direction eases in and
-     out and the loop boundary is seamless. */
-  @keyframes ownerglow {
-      from { box-shadow: 0 0 0 0 rgba(140, 190, 255, 0); }
-      to { box-shadow: 0 0 5px 1px rgba(140, 190, 255, 0.55); }
-  }
   #vignette { position: absolute; inset: 0; display: none; z-index: 5;
               background: rgba(5, 7, 10, 0.62); }
   #vignette.open { display: flex; align-items: center;
@@ -305,10 +299,10 @@ PAGE = """<!DOCTYPE html>
   table.score td { padding: var(--rowpad, 4px) 4px; border-top: 1px solid var(--line);
                    border-left: 1px solid var(--line); text-align: center;
                    font-size: 14px; color: #c7cdd8; }
-  /* A single outline around the whole owner row, not per cell. */
+  /* A single static highlight around the whole owner row, not per cell. */
   table.score tr.owner {
       outline: 1px solid rgba(255, 255, 255, 0.6);
-      animation: ownerglow 1.4s ease-in-out infinite alternate;
+      box-shadow: 0 0 5px 1px rgba(140, 190, 255, 0.55);
   }
   .scorewrap { border: 1px solid var(--line); border-radius: 8px;
       overflow: hidden; background: var(--panel); }
@@ -1376,6 +1370,15 @@ function agoText(iso) {
   if (hours < 36) return hours + ' h ago';
   return Math.round(hours / 24) + ' d ago';
 }
+function updateRelativeTime(state) {
+  // Keep the relative timestamp current without rebuilding the scoreboard.
+  var match = state && state.match;
+  var played = match && match.match_time_local;
+  var element = document.querySelector('#matchline .meta-ago');
+  if (!element || !played) return;
+  var text = agoText(played);
+  if (text && element.textContent !== text) element.textContent = text;
+}
 function dummyPlayers() {
   // Placeholder rows shown while loading so the table layout does not jump
   // when the real data arrives. Ten rows, same shape as a real match.
@@ -1667,9 +1670,19 @@ window.addEventListener('resize', function () {
   positionMusicPopup();
 });
 var pollFails = 0;
+var lastPollKey = null;
 function poll() {
   fetch('/api/state').then(function (r) { return r.json(); })
-    .then(function (s) { pollFails = 0; render(s); })
+    .then(function (s) {
+      pollFails = 0;
+      var key = JSON.stringify(s);
+      if (key !== lastPollKey) {
+        render(s);
+        lastPollKey = key;
+      } else {
+        updateRelativeTime(s);
+      }
+    })
     .catch(function () {
       // If the server backing this window is gone, reload so an orphaned
       // window reconnects to whichever instance owns the port.

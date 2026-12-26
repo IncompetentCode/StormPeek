@@ -308,10 +308,10 @@ single-instance, startup-logging and console-suppression work.
   Win32 messages; it opens real windows briefly.
 - `dev/probe_consoles.py` counts the console windows that flash during a
   simulated launch; it opens real windows briefly.
-- `dev/launch_windowed.ps1`, `hotspy-live.bat`, `hotspy.bat` entry points.
-  `hotspy-live.bat` is the user entry; `dev/launch_windowed.ps1` stops the
-  previous instance, opens the same window and probes the port. Launching via
-  `cmd /c start` leaves a console behind, so test launches use
+- `dev/launch_windowed.ps1` and `stormpeek-dev.bat` are the development
+  entry points. `stormpeek-dev.bat` is the user entry; `dev/launch_windowed.ps1`
+  stops the previous instance, opens the same window and probes the port.
+  Launching via `cmd /c start` leaves a console behind, so test launches use
   `Start-Process` on `pythonw.exe` directly and wait ~12 s before probing;
   the port the instance bound is in `data/dashboard_port.txt`.
 
