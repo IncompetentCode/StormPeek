@@ -2,6 +2,10 @@
 
 Open items from the code review and the release work. Not ordered by priority.
 
+## Planned features
+
+- [ ] Data graphing
+
 ## Hardening (from code review)
 
 - [x] `_terminate_previous` kills whatever PID is in `data/instance.lock`.

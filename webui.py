@@ -18,7 +18,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 from hots import (NO_WINDOW, _humanize_talent, bundle_path,
                   find_newest_replay, format_elapsed,
-                  load_replay, read_match_stats,
+                  load_replay, read_match_stats, talent_build_code,
                   talent_desc, talent_icon, user_data_dir)
 import heroassets
 from audio_metadata import read_audio_title
@@ -184,6 +184,16 @@ PAGE = """<!DOCTYPE html>
   .talentgrid .desctxt { line-height: 18px; display: -webkit-box;
       -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .talentgrid .none { color: var(--dim); grid-column: 1 / -1; }
+  .buildrow { display: flex; align-items: center; gap: 10px;
+      flex-wrap: wrap; margin-top: 8px; }
+  .copy-build { appearance: none; cursor: pointer; padding: 6px 12px;
+      border: 1px solid var(--ally); border-radius: 999px;
+      background: var(--panel2); color: var(--text); font-family: inherit;
+      font-size: 12px; }
+  .copy-build:hover, .copy-build:focus { background: var(--ally-bg);
+      color: #9ecbff; }
+  .copy-build:disabled { cursor: default; opacity: .55; }
+  .buildcode { color: var(--dim); font-size: 12px; overflow-wrap: anywhere; }
   #vignette .close { cursor: pointer; margin-top: 8px;
       border-top: 1px solid var(--line); padding-top: 6px; }
   #vignette .close:hover { color: var(--text); }
@@ -758,12 +768,13 @@ function xpTableHtml(ally, enemy) {
     '<th class="ally">You</th><th class="enemy">Enemy</th>' +
     '<th class="diff">Diff</th></tr>' + body + '</table>';
 }
-function copyTag(el) {
-  var text = el.getAttribute('data-tag');
+function copyText(text, el) {
+  if (!text) return;
+  var label = el.getAttribute('data-copy-label') || el.textContent;
+  el.setAttribute('data-copy-label', label);
   var restore = function () {
-    var old = el.textContent;
     el.textContent = 'copied';
-    setTimeout(function () { el.textContent = old; }, 1200);
+    setTimeout(function () { el.textContent = label; }, 1200);
   };
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(text).then(restore, function () {
@@ -772,6 +783,12 @@ function copyTag(el) {
   } else {
     fallbackCopy(text, restore);
   }
+}
+function copyTag(el) {
+  copyText(el.getAttribute('data-tag'), el);
+}
+function copyTalentBuild(el) {
+  copyText(el.getAttribute('data-build'), el);
 }
 function fallbackCopy(text, restore) {
   var area = document.createElement('textarea');
@@ -1330,6 +1347,14 @@ function drawVignette() {
         '<div class="desctxt">' + esc(desc) + '</div></div>';
     });
   }
+  var buildCode = player.stats && player.stats.build_code;
+  var copyBuild = '<button type="button" class="copy-build"' +
+    (buildCode ? ' data-build="' + esc(buildCode) + '"' : ' disabled') +
+    ' data-copy-label="Copy talent build" onclick="copyTalentBuild(this)" ' +
+    'title="Copy talent build code" aria-label="Copy talent build">' +
+    'Copy talent build</button>';
+  var buildText = buildCode
+    ? '<code class="buildcode">' + esc(buildCode) + '</code>' : '';
   host.className = 'open';
   host.innerHTML = '<div class="panel">' +
     '<h3>' + esc(player.hero || '?') + ' — ' + esc(player.name) + '</h3>' +
@@ -1338,6 +1363,7 @@ function drawVignette() {
     '<div class="tcell thead">Talent</div>' +
     '<div class="tcell thead">Description</div>' +
     cells + '</div>' +
+    '<div class="buildrow">' + copyBuild + buildText + '</div>' +
     '<div class="t close" onclick="closeVignette()">close</div></div>';
 }
 function fmtDur(seconds) {
@@ -1789,6 +1815,8 @@ class Watcher:
                      'description': talent_desc(t)}
                     for i, t in enumerate(row.get('talent_ids') or [])
                 ]
+                row['build_code'] = talent_build_code(
+                    player.get('hero'), row.get('talent_ids') or [])
             player['stats'] = row
             player['portrait'] = bool(row)
 
@@ -1907,10 +1935,10 @@ class Watcher:
                 self.match_cache.clear()
             self.match_cache[sig] = cached
         metadata, messages = cached
-        # Older cached rows may not contain the CC, fire, streak, or
-        # damage-taken tracks. Refresh them without decoding the replay again.
+        # Older cached rows may lack newer tracks or derived build data.
+        # Refresh them without decoding the replay again.
         required_stats = ('cc_applied', 'on_fire', 'highest_kill_streak',
-                          'damage_taken')
+                          'damage_taken', 'build_code')
         if any(any(key not in (player.get('stats') or {})
                    for key in required_stats)
                for player in metadata['players']):

@@ -54,8 +54,8 @@ for f in os.listdir(vp):
     --windows-console-mode=disable `
     --windows-icon-from-ico="$root\assets\app_icon.ico" `
     --product-name=StormPeek `
-    --file-version=0.1.0.0 `
-    --product-version=0.1.0.0 `
+    --file-version=0.2.0.0 `
+    --product-version=0.2.0.0 `
     --file-description=StormPeek `
     --copyright="Copyright (c) 2026 Sheena" `
     --enable-plugin=tk-inter `
@@ -75,6 +75,7 @@ for f in os.listdir(vp):
     --include-data-files="$root\assets\talent_icons.json=assets/talent_icons.json" `
     --include-data-files="$root\assets\talent_desc.json=assets/talent_desc.json" `
     --include-data-files="$root\assets\skin_names.json=assets/skin_names.json" `
+    --include-data-files="$root\assets\talent_builds.json=assets/talent_builds.json" `
     --include-module=heroprotocol.decoders `
     --include-module=audio_metadata `
     --include-module=six `

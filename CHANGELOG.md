@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.2 beta
 
 - Reduced dashboard CPU use by skipping unchanged renders and replacing the continuous owner-row animation with a static highlight.
 - Removed the redundant `hotspy.bat` launcher and renamed the development launcher to `stormpeek-dev.bat`.
+- Added **Copy talent build** to the talents vignette. It generates and copies `[T...,Hero]` codes from complete replay talent builds.
 
 ## 0.1 beta
 

@@ -147,7 +147,7 @@ single-instance, startup-logging and console-suppression work.
   bundles the assets, talent tables, pywebview files, protocol sources, and
   .NET tag helper. The PyInstaller fallback remains in
   `dev/build_release_pyinstaller.ps1` and publishes to `dist-pyinstaller`.
-- The release executable carries version info 0.1.0.0 and the shared
+- The release executable carries version info 0.2.0.0 and the shared
   manifest `dev/app.manifest`: asInvoker, system DPI aware, long path aware,
   and common controls v6. Nuitka fills the version info from build flags;
   the build replaces the default manifest with the shared one through
@@ -190,6 +190,9 @@ single-instance, startup-logging and console-suppression work.
   (talentId and linkId -> name, icon, and description). It contains the current
   live catalog only. The HERO_ID_ALIASES and prefix-stripping in `hots.py` are
   only a fallback for ids missing from the table.
+  `assets/talent_builds.json` stores each hero's seven tier lists and aliases;
+  the talents vignette copies the resulting `[T...,Hero]` build code. Rows with
+  fewer than seven recorded picks leave the copy control disabled.
 - `kills` maps to the SoloKill track (the in-game Kills column, confirmed),
   `highest_kill_streak` maps to HighestKillStreak, `damage_taken` maps to the
   direct DamageTaken track, and `shielding` maps to ProtectionGivenToAllies.
@@ -340,6 +343,6 @@ and `test_replay_picker.py` each open real windows briefly and exit nonzero
 on failure;
 `probe_consoles.py` checks that a launch shows no console windows.
 `test_credits.py`, `test_music_track.py`, `test_skin_names.py`,
-`test_kill_streak.py`, `test_damage_taken.py`, `test_mode_loading.py`, and
-`test_party_indicator.py` use direct browser pages and do not start a
-dashboard.
+`test_kill_streak.py`, `test_damage_taken.py`, `test_mode_loading.py`,
+`test_party_indicator.py`, and `test_talent_build.py` use direct browser pages
+and do not start a dashboard.

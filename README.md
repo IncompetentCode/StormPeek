@@ -62,6 +62,10 @@ To rebuild the current talent tables and bundled WebP icons:
 
     python dev/fetch_talent_names.py --force
 
+To rebuild only the offline talent build-code catalog:
+
+    python dev/fetch_talent_names.py --builds-only
+
 To rebuild the local skin and tint display-name catalog:
 
     python dev/fetch_skin_names.py --force

@@ -44,6 +44,7 @@ for f in os.listdir(vp):
     --add-data "$root\assets\talent_icons.json;assets/." `
     --add-data "$root\assets\talent_desc.json;assets/." `
     --add-data "$root\assets\skin_names.json;assets/." `
+    --add-data "$root\assets\talent_builds.json;assets/." `
     --add-data "$root\assets\app_icon.ico;assets/." `
     --add-data "$root\assets\app_icon.png;assets/." `
     --add-data "$root\assets\gall_wow.png;assets/." `

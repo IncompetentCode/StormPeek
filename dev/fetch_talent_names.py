@@ -7,6 +7,7 @@ stored in assets/talent_icons so the dashboard does not download images.
 Run after a game update:
 
     python dev/fetch_talent_names.py --force
+    python dev/fetch_talent_names.py --builds-only
 """
 
 import concurrent.futures
@@ -30,6 +31,7 @@ ASSET_DIR = os.path.join(ROOT, 'assets')
 OUT = os.path.join(ASSET_DIR, 'talent_names.json')
 ICONS_OUT = os.path.join(ASSET_DIR, 'talent_icons.json')
 DESC_OUT = os.path.join(ASSET_DIR, 'talent_desc.json')
+BUILD_OUT = os.path.join(ASSET_DIR, 'talent_builds.json')
 ICON_DIR = os.path.join(ASSET_DIR, 'talent_icons')
 
 
@@ -66,6 +68,10 @@ def _clean_description(value):
     return re.sub(r'\s+', ' ', value).strip()
 
 
+def _alias_key(value):
+    return re.sub(r'[^a-z0-9]', '', (value or '').lower())
+
+
 def _fetch_hero(hero_id):
     try:
         hero = _get_json('live/heroes/%s.json' % hero_id)
@@ -77,8 +83,10 @@ def _fetch_hero(hero_id):
 
 def _current_tables():
     index = _get_json('live/heroes/index.json')
-    hero_ids = sorted({row['id'] for row in index})
-    tables = {'names': {}, 'icons': {}, 'descs': {}}
+    hero_rows = {row['id']: row for row in index}
+    hero_ids = sorted(hero_rows)
+    tables = {'names': {}, 'icons': {}, 'descs': {}, 'builds': {},
+              'aliases': {}}
     errors = []
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
         results = pool.map(_fetch_hero, hero_ids)
@@ -87,6 +95,20 @@ def _current_tables():
                 errors.append('%s: %s' % (hero_id, error))
                 continue
             texts = (strings or {}).get('talents') or {}
+            tiers = []
+            for level in (1, 4, 7, 10, 13, 16, 20):
+                talents = (hero.get('talents') or {}).get(
+                    'Level%d' % level) or []
+                tiers.append([talent.get('talentId') for talent in talents])
+            tables['builds'][hero_id] = tiers
+            for key in ('id', 'hyperlinkId', 'unitId', 'attributeId'):
+                alias = _alias_key(hero_rows[hero_id].get(key))
+                if not alias:
+                    continue
+                previous = tables['aliases'].get(alias)
+                if previous and previous != hero_id:
+                    raise ValueError('talent build alias collision: %s' % alias)
+                tables['aliases'][alias] = hero_id
             for talents in (hero.get('talents') or {}).values():
                 for talent in talents or []:
                     talent_id = talent.get('talentId')
@@ -176,22 +198,33 @@ def _build_icons(icon_map):
 
 
 def main():
+    builds_only = '--builds-only' in sys.argv
     force = '--force' in sys.argv
-    if (os.path.exists(OUT) and os.path.exists(ICONS_OUT)
-            and os.path.exists(DESC_OUT)) and not force:
+    assets_exist = (os.path.exists(OUT) and os.path.exists(ICONS_OUT)
+                    and os.path.exists(DESC_OUT) and os.path.exists(BUILD_OUT))
+    if not builds_only and assets_exist and not force:
         with open(OUT, encoding='utf-8') as handle:
             print('talent_names.json already has %d entries; '
                   'use --force to rebuild' % len(json.load(handle)))
         return 0
     try:
         tables = _current_tables()
+        if builds_only:
+            with open(BUILD_OUT, 'w', encoding='utf-8') as handle:
+                json.dump({'heroes': tables['builds'],
+                           'aliases': tables['aliases']}, handle)
+            print('wrote %d talent build heroes; %s' % (
+                len(tables['builds']), BUILD_OUT))
+            return 0
         tables['icons'] = _build_icons(tables['icons'])
     except Exception as error:
         print('could not update talent assets: %s' % error)
         return 1
     for path, table in ((OUT, tables['names']),
                         (ICONS_OUT, tables['icons']),
-                        (DESC_OUT, tables['descs'])):
+                        (DESC_OUT, tables['descs']),
+                        (BUILD_OUT, {'heroes': tables['builds'],
+                                     'aliases': tables['aliases']})):
         with open(path, 'w', encoding='utf-8') as handle:
             json.dump(table, handle)
     print('wrote %d names, %d icons, %d descriptions; %d WebP files in %s' % (

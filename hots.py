@@ -603,6 +603,8 @@ def talent_icon(talent_id):
 
 TALENT_DESC_PATH = bundle_path('assets', 'talent_desc.json')
 _talent_desc = None
+TALENT_BUILDS_PATH = bundle_path('assets', 'talent_builds.json')
+_talent_build_data = None
 
 
 def _load_talent_desc():
@@ -620,6 +622,73 @@ def _load_talent_desc():
 def talent_desc(talent_id):
     """Return the description for a talent id, or None."""
     return _load_talent_desc().get(talent_id)
+
+
+def _load_talent_build_data():
+    """Load the offline hero tier lists used by build-code import strings."""
+    global _talent_build_data
+    if _talent_build_data is None:
+        try:
+            with open(TALENT_BUILDS_PATH, encoding='utf-8') as handle:
+                data = json.load(handle)
+        except (ValueError, OSError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if not isinstance(data.get('heroes'), dict):
+            data['heroes'] = {}
+        if not isinstance(data.get('aliases'), dict):
+            data['aliases'] = {}
+        _talent_build_data = data
+    return _talent_build_data
+
+
+def _talent_build_key(value):
+    return re.sub(r'[^a-z0-9]', '', (value or '').lower())
+
+
+def _talent_build_digits(hero_id, talent_ids):
+    tiers = _load_talent_build_data()['heroes'].get(hero_id)
+    if (not isinstance(tiers, list) or len(tiers) != 7 or
+            len(talent_ids) != 7):
+        return None
+    digits = []
+    for tier, talent_id in zip(tiers, talent_ids):
+        if not isinstance(tier, list):
+            return None
+        try:
+            choice = tier.index(talent_id) + 1
+        except ValueError:
+            return None
+        if choice > 9:
+            return None
+        digits.append(str(choice))
+    return ''.join(digits)
+
+
+def talent_build_code(hero_name, talent_ids):
+    """Return an in-game [T...,Hero] code for seven ordered talent picks."""
+    if not talent_ids or len(talent_ids) != 7:
+        return None
+    data = _load_talent_build_data()
+    key = _talent_build_key(hero_name)
+    aliases = [key]
+    if key.startswith('the'):
+        aliases.append(key[3:])
+    for alias in aliases:
+        hero_id = data['aliases'].get(alias)
+        if hero_id:
+            digits = _talent_build_digits(hero_id, talent_ids)
+            if digits:
+                return '[T%s,%s]' % (digits, hero_id)
+            return None
+    # Replay hero names can differ from the catalog's display names. The
+    # tier lists also provide a safe fallback for those names.
+    for hero_id in data['heroes']:
+        digits = _talent_build_digits(hero_id, talent_ids)
+        if digits:
+            return '[T%s,%s]' % (digits, hero_id)
+    return None
 
 
 def _humanize_talent(talent_id, hero_name):
