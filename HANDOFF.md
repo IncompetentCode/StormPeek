@@ -153,6 +153,9 @@ single-instance, startup-logging and console-suppression work.
   the build replaces the default manifest with the shared one through
   mt.exe. The manifest identity version and Nuitka version options must be
   bumped together.
+- Beta releases with `beta` in the tag are published as full releases and
+  marked Latest by `.github/workflows/beta-release-latest.yml`. The workflow
+  sets `prerelease:false` and `make_latest:true` and avoids retriggering.
 
 ## Deliberate choices worth keeping
 

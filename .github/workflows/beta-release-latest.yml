@@ -1,0 +1,42 @@
+name: Beta release latest
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-release-latest-${{ github.event.release.id }}
+  cancel-in-progress: false
+
+jobs:
+  make-latest:
+    if: contains(github.event.release.tag_name, 'beta')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check whether this release is already latest
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          latest="$(gh api "repos/${REPOSITORY}/releases/latest" --jq .tag_name 2>/dev/null || true)"
+          if [[ "$latest" == "$RELEASE_TAG" && "$RELEASE_PRERELEASE" == "false" ]]; then
+            echo "latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "latest=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Publish beta as a full latest release
+        if: steps.latest.outputs.latest != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: |
+          printf '%s' '{"prerelease":false,"make_latest":"true"}' |
+            gh api --method PATCH "repos/${REPOSITORY}/releases/${RELEASE_ID}" --input -
