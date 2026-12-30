@@ -6,7 +6,7 @@
      matches the SetProcessDPIAware call pywebview makes at startup, and
      long paths and common controls v6 follow the Nuitka default. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0" xmlns:asmv3="urn:schemas-microsoft-com:asm.v3">
-  <assemblyIdentity type="win32" name="StormPeek" version="0.2.0.0" processorArchitecture="amd64"/>
+  <assemblyIdentity type="win32" name="StormPeek" version="0.3.0.0" processorArchitecture="amd64"/>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/>

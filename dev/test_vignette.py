@@ -177,7 +177,7 @@ def test_page(port):
                       musicBandFrequency(0, 12000);
                     const secondRatio = musicBandFrequency(20, 12000) /
                       musicBandFrequency(10, 12000);
-                    return canvas.width === 160 && canvas.height === 32
+                    return canvas.width === 120 && canvas.height === 32
                       && MUSIC_BANDS === 40 && musicBandLevels.length === 40
                       && MUSIC_FFT_SIZE === 4096
                       && musicAnalyser.fftSize === MUSIC_FFT_SIZE

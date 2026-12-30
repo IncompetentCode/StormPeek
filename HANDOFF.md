@@ -104,13 +104,18 @@ single-instance, startup-logging and console-suppression work.
   Profile), the shout-outs, and build tools as links to their project pages,
   including Mistral 5 Nano and Pi. Its Close control is a prominent button.
 - The header Gall Cool emoji toggles to Gall Wow and plays the bundled
-  `my_hero_of_the_storm.opus` Easter egg. A second click restores Gall Cool,
-  pauses the music, and resets it to the beginning. The audio is served from
-  `assets/audio/`; there is no runtime dependency on `Z:`. The popup includes
-  a small 24-second looping title banner below the volume slider, with the
-  same 64 px width so the controls stay aligned. The local
-  metadata endpoint reads ID3 titles and Opus TITLE comments from bundled
-  audio only. The current Opus tag is `My Hero of the Storm ♥`.
+  `my_hero_of_the_storm.opus` Easter egg. The credits Gall Cool image starts
+  the bundled `hop_on_hots.opus` track with the same Gall Wow and music-popup
+  behavior. A second click on either image restores Gall Cool, pauses the
+  music, and resets it to the beginning. Both images follow playback state.
+  Audio is served from `assets/audio/`; there is no runtime dependency on
+  `Z:`. The popup includes a small 24-second looping title banner below the
+  volume slider, with the same 64 px width so the controls stay aligned. It
+  remains visible above the credits overlay. The right-side stop button
+  closes the widget, while pause/play keeps it open and pauses the visualizer
+  and title animation. The local metadata endpoint
+  reads ID3 titles and Opus TITLE comments from bundled audio only. The
+  current Opus tags are `My Hero of the Storm ♥` and `Hop on HotS 🤗`.
 - New replay data fades in over the main content when a different match is
   rendered. While a replay decodes or a cached match is being prepared,
   the loading dimmer and ghost emoji cover the view and the status line
@@ -147,7 +152,7 @@ single-instance, startup-logging and console-suppression work.
   bundles the assets, talent tables, pywebview files, protocol sources, and
   .NET tag helper. The PyInstaller fallback remains in
   `dev/build_release_pyinstaller.ps1` and publishes to `dist-pyinstaller`.
-- The release executable carries version info 0.2.0.0 and the shared
+- The release executable carries version info 0.3.0.0 and the shared
   manifest `dev/app.manifest`: asInvoker, system DPI aware, long path aware,
   and common controls v6. Nuitka fills the version info from build flags;
   the build replaces the default manifest with the shared one through
@@ -278,15 +283,16 @@ single-instance, startup-logging and console-suppression work.
 - `assets/` fonts, portraits, emoji, audio, talent tables, and WebP talent
   icons (committed). The MP3 files in `assets/audio/` play when
   **MEDICARE4ALL** or **DinoWitLaser** is clicked in the credits page.
-  `assets/gall_wow.png` is the `gall_surprised` (`:gallwow:`) image, and
-  `assets/audio/my_hero_of_the_storm.opus` is the header Easter-egg track.
-  While that track plays, a wide pastel visualizer with 40 logarithmically
-  spaced bands and a volume slider appears left of **Last**. A 4096-point
+  `assets/gall_wow.png` is the `gall_surprised` (`:gallwow:`) image; the
+  header and credits Easter-egg tracks are `my_hero_of_the_storm.opus` and
+  `hop_on_hots.opus`. While either track plays, a compact pastel visualizer
+  with 40 logarithmically spaced bands and a volume slider appears left of
+  **Last**. A 4096-point
   FFT feeds per-band recent-range calibration in the dB domain. Each band
   tracks its own floor and ceiling, keeps 3 dB of peak headroom, and gently
   recenters sustained levels so loud passages do not pin the display at 1.0.
-  The popup overlays the header without changing its height. It fades out
-  when playback stops, and the icon has no hover title.
+  The popup overlays the header without changing its height. Pause keeps it
+  open, and stop closes it. The icon has no hover title.
 - `data/` writable replay and dashboard caches (ignored).
 - `dev/test_single_instance.py` checks the raise-on-relaunch behaviour and
   its fallbacks; it opens real windows briefly.

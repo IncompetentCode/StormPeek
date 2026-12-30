@@ -5,6 +5,12 @@ Open items from the code review and the release work. Not ordered by priority.
 ## Planned features
 
 - [ ] Data graphing
+- [ ] Automatically detect and install missing prerequisites, including Edge
+  WebView2 Runtime and the .NET 10 Runtime.
+- [x] Make replay chat selectable.
+- [ ] Optimize dashboard and packaged application performance.
+- [x] Add more Easter eggs.
+- [x] Add more shoutouts.
 
 ## Hardening (from code review)
 
@@ -37,5 +43,5 @@ Open items from the code review and the release work. Not ordered by priority.
   C++ launcher. The scanned Nuitka executable had 0 malicious and 0
   suspicious detections; one engine failed and four did not support the
   file type.
-- [ ] Publish to GitHub (on hold): create the repo, push the single
-  `0.1 beta` commit and the `v0.1-beta` tag.
+- [x] Publish `v0.1-beta` and `v0.2-beta` to GitHub with their Nuitka zip
+  assets.

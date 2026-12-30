@@ -1,4 +1,4 @@
-"""Regression checks for audio metadata and the music track banner.
+"""Regression checks for audio metadata, the music banner, and Gall Easter eggs.
 
 Run with the venv interpreter:
     .venv\\Scripts\\python.exe dev\\test_music_track.py
@@ -69,6 +69,10 @@ def test_metadata():
     check('Opus TITLE comment is read from the bundled music',
           read_audio_title(opus) == 'My Hero of the Storm ♥',
           repr(read_audio_title(opus)))
+    credits_opus = os.path.join(ROOT, 'assets', 'audio', 'hop_on_hots.opus')
+    check('Credits Easter egg Opus TITLE comment is read',
+          read_audio_title(credits_opus) == 'Hop on HotS 🤗',
+          repr(read_audio_title(credits_opus)))
     with tempfile.NamedTemporaryFile(suffix='.mp3', delete=False) as handle:
         handle.write(id3v23_title('my hero of the storm'))
         mp3 = handle.name
@@ -135,6 +139,10 @@ def test_browser(base):
               const track = document.getElementById('music-track').getBoundingClientRect();
               const header = document.querySelector('header').getBoundingClientRect();
               const last = document.getElementById('btn-last').getBoundingClientRect();
+              const stop = document.getElementById('music-stop').getBoundingClientRect();
+              const toggle = document.getElementById('music-toggle').getBoundingClientRect();
+              const buttons = document.querySelector('.music-buttons').getBoundingClientRect();
+              const canvas = document.getElementById('music-visualizer');
               return {
                 belowVolume: track.top >= volume.bottom,
                 trackFits: track.height === 14,
@@ -145,10 +153,24 @@ def test_browser(base):
                 popupInsideHeader: popup.top >= 0 && popup.bottom <= header.bottom + 1,
                 popupLeftOfLast: popup.right <= last.left,
                 headerHeight: header.height,
+                buttonsStacked: stop.top < toggle.top &&
+                  Math.abs(stop.right - toggle.right) < 0.01 &&
+                  buttons.right <= popup.right,
+                canvasWidth: canvas.width,
+                titleColor: getComputedStyle(
+                  document.getElementById('music-track-text')).color,
+                copyColor: getComputedStyle(
+                  document.getElementById('music-track-copy')).color,
                 documentOverflow: document.documentElement.scrollWidth > innerWidth ||
                   document.documentElement.scrollHeight > innerHeight,
               };
             }""")
+            check('music title and scrolling copy are bright white',
+                  layout['titleColor'] == 'rgb(255, 255, 255)' and
+                  layout['copyColor'] == 'rgb(255, 255, 255)', repr(layout))
+            check('music widget has compact stacked transport controls',
+                  layout['buttonsStacked'] and layout['canvasWidth'] == 120,
+                  repr(layout))
             check('track banner matches the slider width and fits the popup',
                   layout['belowVolume'] and layout['trackFits'] and
                   layout['trackMatchesVolume'] and layout['popupInsideHeader'],
@@ -178,11 +200,58 @@ def test_browser(base):
             check('volume slider still controls the music',
                   abs(page.evaluate(
                       "document.getElementById('gall-wow-sound').volume") - 0.35) < 0.001)
+            page.click('#music-toggle')
+            paused = wait_for(lambda: page.evaluate(
+                "gallWowOn && document.getElementById('gall-wow-sound').paused && "
+                "document.getElementById('music-popup').classList.contains('show') && "
+                "document.getElementById('music-toggle').getAttribute('aria-label') === 'Play music'"), 3)
+            check('pause button keeps the music widget open', bool(paused))
+            page.click('#music-toggle')
+            resumed = wait_for(lambda: page.evaluate(
+                "gallWowOn && !document.getElementById('gall-wow-sound').paused && "
+                "document.getElementById('music-popup').classList.contains('show') && "
+                "document.getElementById('music-toggle').getAttribute('aria-label') === 'Pause music'"), 3)
+            check('pause/play button resumes playback', bool(resumed))
             page.click('#gall-toggle')
             stopped = wait_for(lambda: page.evaluate(
                 "document.getElementById('gall-wow-sound').paused && "
                 "getComputedStyle(document.getElementById('music-popup')).display === 'none'"), 3)
             check('stopping music hides the track popup', bool(stopped))
+            page.click('#creditsbtn')
+            page.click('#credits-gall-emoji')
+            credits_title = 'Hop on HotS 🤗'
+            credits_ready = wait_for(lambda: page.evaluate(
+                "gallWowOn && "
+                "document.getElementById('gall-wow-sound').getAttribute('src') === '/audio/hop_on_hots.opus' && "
+                "!document.getElementById('gall-wow-sound').paused && "
+                "document.getElementById('music-popup').classList.contains('show') && "
+                "document.getElementById('music-track-text').textContent === " +
+                json.dumps(credits_title)), 10)
+            check('credits Gall Cool plays the bundled Easter egg',
+                  bool(credits_ready),
+                  repr(page.text_content('#music-track-text')))
+            if credits_ready:
+                check('both Gall images show Gall Wow during credits playback',
+                      page.locator('#gall-emoji').get_attribute('src') == '/gall_wow.png' and
+                      page.locator('#credits-gall-emoji').get_attribute('src') == '/gall_wow.png')
+                popup_hit = page.evaluate("""() => {
+                  const popup = document.getElementById('music-popup');
+                  const rect = popup.getBoundingClientRect();
+                  const hit = document.elementFromPoint(
+                    rect.left + rect.width / 2, rect.top + rect.height / 2);
+                  return hit ? popup.contains(hit) : false;
+                }""")
+                check('music widget is visible above the credits overlay', popup_hit)
+                page.click('#music-stop')
+                credits_stopped = wait_for(lambda: page.evaluate(
+                    "!gallWowOn && "
+                    "document.getElementById('gall-wow-sound').paused && "
+                    "document.getElementById('gall-wow-sound').currentTime === 0 && "
+                    "getComputedStyle(document.getElementById('music-popup')).display === 'none' && "
+                    "document.getElementById('gall-emoji').getAttribute('src') === '/appicon.png' && "
+                    "document.getElementById('credits-gall-emoji').getAttribute('src') === '/appicon.png'"), 3)
+                check('stop button closes the widget and restores both images',
+                      bool(credits_stopped))
             check('music track browser has no script errors', not errors,
                   '; '.join(errors[:3]))
         finally:
@@ -205,6 +274,12 @@ def main():
         check('local metadata endpoint returns the tagged title',
               content_type == 'application/json' and
               payload == {'title': 'My Hero of the Storm ♥'}, repr(payload))
+        credits_metadata_url = base + '/api/audio-metadata?file=hop_on_hots.opus'
+        with urllib.request.urlopen(credits_metadata_url, timeout=5) as response:
+            credits_payload = json.loads(response.read().decode('utf-8'))
+        check('credits Easter egg metadata endpoint returns its tagged title',
+              credits_payload == {'title': 'Hop on HotS 🤗'},
+              repr(credits_payload))
         check('metadata endpoint rejects unknown audio files',
               status(base + '/api/audio-metadata?file=missing.mp3') == 404)
         traversal = urllib.parse.quote('../../hots.py', safe='')

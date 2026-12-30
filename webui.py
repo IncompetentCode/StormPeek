@@ -127,12 +127,14 @@ PAGE = """<!DOCTYPE html>
   #vignette .t { font-size: 12px; color: var(--dim); margin: 2px 0; }
   #vignette .t a { color: #9ecbff; text-decoration: none; }
   #vignette .t a:hover { text-decoration: underline; }
-  #vignette .panel.credits { max-width: 620px; width: 92%;
+  #vignette .panel.credits { max-width: 760px; width: 92%;
       display: flex; flex-direction: column; justify-content: center;
       align-items: center; text-align: center; gap: 20px;
       min-height: 48vh; }
   #vignette .cicon { width: 64px; height: 64px;
-      image-rendering: pixelated; }
+      image-rendering: pixelated; cursor: pointer; }
+  #vignette .cicon:focus { outline: 2px solid #9ecbff;
+      outline-offset: 3px; }
   #vignette .cbanner { font-family: 'MetronicForBlizzard', "Segoe UI",
       system-ui, sans-serif; font-size: 34px; font-weight: 700;
       line-height: 1.1; letter-spacing: .04em; color: var(--text);
@@ -263,18 +265,30 @@ PAGE = """<!DOCTYPE html>
       border-radius: 6px; background: var(--panel2); opacity: 0;
       transition: opacity .25s ease; z-index: 3; }
   .music-popup.show { display: inline-flex; opacity: 1; }
+  header.credits-open.music-playing .music-popup { z-index: 6; }
   .music-controls { display: flex; flex-direction: column;
       justify-content: space-between; width: 64px; height: 32px;
       flex: 0 0 64px; }
-  #music-visualizer { display: block; width: 160px; height: 32px; }
+  #music-visualizer { display: block; width: 120px; height: 32px; }
+  .music-buttons { display: flex; flex-direction: column;
+      justify-content: space-between; width: 16px; height: 32px;
+      flex: 0 0 16px; }
+  .music-btn { appearance: none; display: flex; align-items: center;
+      justify-content: center; width: 16px; height: 14px; padding: 0;
+      border: 1px solid var(--line); border-radius: 3px;
+      background: var(--panel); color: var(--text);
+      font: 9px/12px "Segoe UI Symbol", sans-serif; cursor: pointer; }
+  .music-btn:hover { color: #ffffff; border-color: var(--ally); }
+  .music-btn:focus { outline: 1px solid var(--ally); outline-offset: 1px; }
   #music-volume { width: 64px; height: 14px; margin: 0;
       accent-color: var(--ally); cursor: pointer; }
   .music-track { display: block; position: relative; width: 64px; height: 14px;
-      overflow: hidden; white-space: nowrap; color: var(--dim);
+      overflow: hidden; white-space: nowrap; color: #ffffff;
       font-size: 10px; line-height: 14px; }
   .music-track-scroll { display: inline-flex; width: max-content;
       white-space: nowrap; animation: musicTrackScroll 24s linear infinite;
       will-change: transform; }
+  .music-popup.paused .music-track-scroll { animation-play-state: paused; }
   .music-track-text { display: inline-block; flex: 0 0 auto;
       min-width: 64px; padding-right: 18px; }
   @keyframes musicTrackScroll {
@@ -402,7 +416,8 @@ PAGE = """<!DOCTYPE html>
   .chat { flex: 1 1 auto; min-height: 0; overflow-y: auto;
           background: var(--panel); border: 1px solid var(--line);
           border-radius: 8px; padding: 8px 10px;
-          font: 12.5px/1.55 Consolas, "Cascadia Mono", monospace; }
+          font: 12.5px/1.55 Consolas, "Cascadia Mono", monospace;
+          user-select: text; -webkit-user-select: text; cursor: text; }
   .chat .msg { margin: 2px 0; }
   .chat .t { color: var(--dim); }
   .chat .s { font-weight: 700; }
@@ -421,7 +436,7 @@ PAGE = """<!DOCTYPE html>
     <span class="meta" id="matchline"></span>
     <span class="music-popup" id="music-popup" aria-hidden="true"
       onmousedown="event.stopPropagation()">
-      <canvas id="music-visualizer" width="160" height="32"
+      <canvas id="music-visualizer" width="120" height="32"
         aria-hidden="true"></canvas>
       <span class="music-controls">
         <input id="music-volume" type="range" min="0" max="1" step="0.01"
@@ -433,6 +448,12 @@ PAGE = """<!DOCTYPE html>
               aria-hidden="true"></span>
           </span>
         </span>
+      </span>
+      <span class="music-buttons">
+        <button type="button" class="music-btn" id="music-stop"
+          onclick="stopGallWow()" aria-label="Stop music">■</button>
+        <button type="button" class="music-btn" id="music-toggle"
+          onclick="toggleMusicPlayback()" aria-label="Pause music">❚❚</button>
       </span>
     </span>
     <button class="colorbtn push" id="btn-last" onclick="setModeLast()"
@@ -466,7 +487,7 @@ PAGE = """<!DOCTYPE html>
       <h2>Experience</h2>
       <div id="xphost"></div>
       <h2>Replay chat</h2>
-      <div class="chat" id="chat"></div>
+      <div class="chat" id="chat" onmousedown="event.stopPropagation()"></div>
     </div>
   </main>
   <div class="dimmer" id="dimmer"></div>
@@ -867,6 +888,9 @@ function closeVignette() {
   drawVignette();
 }
   var gallWowOn = false;
+  var musicUserPaused = false;
+  var GALL_AUDIO_DEFAULT = '/audio/my_hero_of_the_storm.opus';
+  var GALL_AUDIO_CREDITS = '/audio/hop_on_hots.opus';
   var gallPlayRequest = 0;
   var musicPopupTimer = null;
   var visualizerFrame = null;
@@ -1184,38 +1208,66 @@ function closeVignette() {
   function setGallWow(on) {
     gallWowOn = on;
     var image = document.getElementById('gall-emoji');
+    var creditsImage = document.getElementById('credits-gall-emoji');
     var button = document.getElementById('gall-toggle');
     if (image) {
       image.src = on ? '/gall_wow.png' : '/appicon.png';
       image.alt = on ? 'Gall Wow' : 'Gall Cool';
     }
+    if (creditsImage) {
+      creditsImage.src = on ? '/gall_wow.png' : '/appicon.png';
+      creditsImage.alt = on ? 'Gall Wow emoji' : 'Gall Cool emoji';
+      creditsImage.setAttribute('aria-label',
+        on ? 'Stop Gall Wow music' : 'Play Hop on HotS');
+    }
     if (button) button.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+
+  function updateMusicToggle() {
+    var button = document.getElementById('music-toggle');
+    var popup = document.getElementById('music-popup');
+    if (popup) popup.classList.toggle('paused', musicUserPaused);
+    if (!button) return;
+    button.textContent = musicUserPaused ? '▶' : '❚❚';
+    button.setAttribute('aria-label',
+      musicUserPaused ? 'Play music' : 'Pause music');
   }
 
   function stopGallWow() {
     gallPlayRequest += 1;
+    musicUserPaused = false;
     var audio = document.getElementById('gall-wow-sound');
     if (audio) {
       audio.pause();
       audio.currentTime = 0;
     }
     setGallWow(false);
+    updateMusicToggle();
     setMusicPopupVisible(false);
     stopMusicVisualizer();
   }
 
-  function toggleGallEmoji() {
+  function toggleGallEmoji(source) {
     var audio = document.getElementById('gall-wow-sound');
     if (!audio) return;
     if (gallWowOn) {
       stopGallWow();
       return;
     }
+    musicUserPaused = false;
+    updateMusicToggle();
+    var requestedSource = source || GALL_AUDIO_DEFAULT;
     var sounds = document.querySelectorAll('audio.credit-sound');
     for (var i = 0; i < sounds.length; i++) {
       if (sounds[i] !== audio) sounds[i].pause();
     }
-    audio.currentTime = 0;
+    if (audio.getAttribute('src') !== requestedSource) {
+      audio.pause();
+      audio.setAttribute('src', requestedSource);
+      audio.load();
+    } else {
+      audio.currentTime = 0;
+    }
     initMusicVisualizer();
     resumeMusicAudio();
     setGallWow(true);
@@ -1225,6 +1277,35 @@ function closeVignette() {
       result.catch(function () {
         if (request === gallPlayRequest && gallWowOn) stopGallWow();
       });
+    }
+  }
+
+  function toggleMusicPlayback() {
+    var audio = document.getElementById('gall-wow-sound');
+    if (!audio || !gallWowOn) return;
+    if (musicUserPaused || audio.paused) {
+      musicUserPaused = false;
+      updateMusicToggle();
+      var result = audio.play();
+      if (result && result.catch) {
+        result.catch(function () {
+          if (gallWowOn) {
+            musicUserPaused = true;
+            updateMusicToggle();
+          }
+        });
+      }
+    } else {
+      musicUserPaused = true;
+      updateMusicToggle();
+      audio.pause();
+    }
+  }
+
+  function creditsGallKey(event) {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      toggleGallEmoji(GALL_AUDIO_CREDITS);
     }
   }
 
@@ -1246,17 +1327,23 @@ function closeVignette() {
   if (gallAudio) {
     if (musicVolume) gallAudio.volume = Number(musicVolume.value);
     gallAudio.addEventListener('play', function () {
+      if (!gallWowOn) return;
+      musicUserPaused = false;
+      updateMusicToggle();
       loadMusicTrackName(gallAudio);
       setMusicPopupVisible(true);
       startMusicVisualizer();
     });
     gallAudio.addEventListener('pause', function () {
-      setMusicPopupVisible(false);
       stopMusicVisualizer();
+      if (musicUserPaused && gallWowOn) {
+        setMusicPopupVisible(true);
+      } else {
+        setMusicPopupVisible(false);
+      }
     });
     gallAudio.addEventListener('ended', function () {
-      setMusicPopupVisible(false);
-      stopMusicVisualizer();
+      stopGallWow();
     });
     gallAudio.addEventListener('error', function () {
       if (gallWowOn) stopGallWow();
@@ -1272,6 +1359,8 @@ function closeVignette() {
     });
   }
 function drawVignette() {
+  var header = document.querySelector('header');
+  if (header) header.classList.toggle('credits-open', vigMode === 'credits');
   var host = document.getElementById('vignette');
   if (vigMode === 'credits') {
     host.className = 'open';
@@ -1291,7 +1380,11 @@ function drawVignette() {
       ['PyInstaller', 'https://pyinstaller.org/']
     ];
     host.innerHTML = '<div class="panel credits">' +
-      '<img class="cicon" src="/appicon.png" alt="Gall Cool emoji">' +
+      '<img class="cicon" id="credits-gall-emoji" src="/appicon.png" ' +
+      'alt="Gall Cool emoji" role="button" tabindex="0" ' +
+      'aria-label="Play Hop on HotS" ' +
+      'onclick="toggleGallEmoji(GALL_AUDIO_CREDITS)" ' +
+      'onkeydown="creditsGallKey(event)">' +
       '<div class="cbanner">StormPeek</div>' +
       '<h3>Credits</h3>' +
       '<div class="csection"><div class="clabel">Built by</div>' +
@@ -1304,7 +1397,11 @@ function drawVignette() {
       '<button type="button" class="creditname" ' +
       'id="dinowitlaser-credit" onclick="playDinoWitLaser()" ' +
       'title="Play a sound" aria-label="Play DinoWitLaser sound">' +
-      'DinoWitLaser</button></div></div>' +
+      'DinoWitLaser</button>' +
+      '<span>BonClay</span><span>TheBloodHawk</span>' +
+      '<span>empy</span><span>Labyrinth</span><span>Lukielau</span>' +
+      '<span>Prolith</span><span>ScorpioN</span><span>AngryPanda</span>' +
+      '<span>JackJack🐶</span></div></div>' +
       '<div class="csection"><div class="clabel">Built with</div>' +
       '<div class="ctools">' +
       tools.map(function (t) {
@@ -1314,6 +1411,7 @@ function drawVignette() {
       '</div></div>' +
       '<button type="button" class="t close" onclick="closeVignette()" ' +
       'aria-label="Close credits">Close</button></div>';
+    setGallWow(gallWowOn);
     return;
   }
   if (vigIndex < 0 || !lastState || !lastState.match) {

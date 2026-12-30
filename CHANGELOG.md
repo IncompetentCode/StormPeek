@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3 beta
+
+- Made replay chat text selectable and added mouse-selection regression coverage.
+- Added the requested shoutouts to the README and credits page.
+
 ## 0.2 beta
 
 - Reduced dashboard CPU use by skipping unchanged renders and replacing the continuous owner-row animation with a static highlight.

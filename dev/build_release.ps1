@@ -54,8 +54,8 @@ for f in os.listdir(vp):
     --windows-console-mode=disable `
     --windows-icon-from-ico="$root\assets\app_icon.ico" `
     --product-name=StormPeek `
-    --file-version=0.2.0.0 `
-    --product-version=0.2.0.0 `
+    --file-version=0.3.0.0 `
+    --product-version=0.3.0.0 `
     --file-description=StormPeek `
     --copyright="Copyright (c) 2026 Sheena" `
     --enable-plugin=tk-inter `

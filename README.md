@@ -78,7 +78,8 @@ details.
 
 Built by [Sheena](https://www.heroesprofile.com/Player/Sheena%2311943/7867359/1).
 
-Shout out to MEDICARE4ALL and DinoWitLaser.
+Shout out to MEDICARE4ALL, DinoWitLaser, BonClay, TheBloodHawk, empy,
+Labyrinth, Lukielau, Prolith, ScorpioN, AngryPanda, and JackJack🐶.
 
 Built with [Python](https://www.python.org/),
 [pywebview](https://pywebview.flowrl.com/),
