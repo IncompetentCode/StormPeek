@@ -1,13 +1,20 @@
 # StormPeek
 
-Clicked off the score screen by mistake?
-Don't want to load a replay just to look up one thing?
-Too lazy to open up heroesprofile.com?
-Ever wonder what the enemy team was saying about you behind your back?
+- Clicked off the score screen by mistake? 🤦‍♀️
+- Don't want to load a replay just to look up one thing? 🤔
+- Too lazy to open up heroesprofile.com? 🦥
+- Ever wonder what the enemy team was saying about you behind your back? 🐱‍👤
 
-StormPeek has you covered. It's a Windows desktop dashboard for Heroes of
-the Storm that parses replay files and shows match stats, talents,
-experience, and replay chat.
+Try StormPeek!
+
+It's a Windows desktop dashboard for Heroes of the Storm that parses your local replay files and has this all in one lil widget:
+
+- Match stats
+- Talents
+- XP breakdowns
+- Player battletags
+- Replay chat
+- Heroesprofile.com links
 
 No telemetry, no ads, open source.
 
@@ -34,10 +41,6 @@ See [CHANGELOG.md](CHANGELOG.md) for release history.
    already installed.
 3. Double-click `StormPeek.exe` (`dist/StormPeek/StormPeek.exe` in the
    repository).
-
-> **Antivirus note:** The VirusTotal/Microsoft Defender
-> `Trojan:Win32/Wacatac.B!ml` detection for `StormPeek.exe` is being reviewed
-> as a false positive. Resolution is in progress.
 
 The app opens the newest replay in the Heroes of the Storm documents folder.
 Use **Open** to choose a replay from another folder, and **Last** to return
