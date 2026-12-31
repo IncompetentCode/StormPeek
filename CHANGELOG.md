@@ -1,9 +1,13 @@
 # Changelog
 
+## 0.4 beta
+
+- Added a graceful replay-folder prompt when no Heroes of the Storm replays are found.
+- Added runtime detection and optional WebView2 and .NET 10 setup with install and download choices.
+
 ## 0.3 beta
 
 - Made replay chat text selectable and added mouse-selection regression coverage.
-- Added the requested shoutouts to the README and credits page.
 
 ## 0.2 beta
 

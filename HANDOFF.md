@@ -96,8 +96,17 @@ single-instance, startup-logging and console-suppression work.
   so a second instance can run beside a live one.
 - The command line is a single entry point: `python hots.py [folder]`
   opens the dashboard for that folder, or the documents folder when absent.
+  If the default folder is missing or contains no replays, StormPeek offers
+  folder selection or Quit; explicit folder arguments bypass the prompt.
   The text, JSON, CSV and filter modes and the Tkinter watch window were
   removed as redundant with the UI.
+- Packaged Windows launches check for Edge WebView2 Runtime and .NET 10
+  Desktop Runtime before starting the dashboard. Missing components open a
+  setup dialog with per-runtime Install and Download buttons plus Quit.
+  Installation downloads the official installer, may request elevation, and
+  asks the user to rerun after completion. Download opens the official page
+  and asks for a rerun. Development launches can enable the same check with
+  `STORMPEEK_CHECK_PREREQS=1`.
 - Header carries the app icon left of the title and a credits button; the
   credits vignette is a centered card with a large Metronics StormPeek banner
   below the Gall Cool emoji. It lists the author (Sheena, linked to her Heroes
@@ -152,7 +161,7 @@ single-instance, startup-logging and console-suppression work.
   bundles the assets, talent tables, pywebview files, protocol sources, and
   .NET tag helper. The PyInstaller fallback remains in
   `dev/build_release_pyinstaller.ps1` and publishes to `dist-pyinstaller`.
-- The release executable carries version info 0.3.0.0 and the shared
+- The release executable carries version info 0.4.0.0 and the shared
   manifest `dev/app.manifest`: asInvoker, system DPI aware, long path aware,
   and common controls v6. Nuitka fills the version info from build flags;
   the build replaces the default manifest with the shared one through

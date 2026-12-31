@@ -5,8 +5,8 @@ Open items from the code review and the release work. Not ordered by priority.
 ## Planned features
 
 - [ ] Data graphing
-- [ ] Automatically detect and install missing prerequisites, including Edge
-  WebView2 Runtime and the .NET 10 Runtime.
+- [x] Automatically detect missing prerequisites and offer optional install
+  or download links for Edge WebView2 Runtime and the .NET 10 Desktop Runtime.
 - [x] Make replay chat selectable.
 - [ ] Optimize dashboard and packaged application performance.
 - [x] Add more Easter eggs.

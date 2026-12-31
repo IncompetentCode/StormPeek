@@ -26,6 +26,8 @@ import traceback
 import types
 from datetime import datetime, timedelta
 
+import prereqs
+
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 
 # Console child processes are launched without a console window so the GUI
@@ -860,6 +862,16 @@ def default_watch_folder():
     return candidate if os.path.isdir(candidate) else None
 
 
+def _has_replays(folder):
+    """Return whether a folder contains at least one replay file."""
+    if not folder or not os.path.isdir(folder):
+        return False
+    for _dirpath, _dirs, files in os.walk(folder):
+        if any(name.lower().endswith('.stormreplay') for name in files):
+            return True
+    return False
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description='StormPeek: watch Heroes of the Storm replays in a '
@@ -878,8 +890,14 @@ def main(argv=None):
             break
     if folder is None:
         folder = default_watch_folder()
-    if folder is None:
-        parser.error('need a replay folder argument')
+        if folder is None or not _has_replays(folder):
+            folder = _prompt_for_replay_folder()
+            if folder is None:
+                return 0
+    if _frozen() or os.environ.get('STORMPEEK_CHECK_PREREQS') == '1':
+        if not prereqs.ensure_prerequisites(
+                user_data_dir(), windowed=not _console_available()):
+            return 0
     from webui import run as run_web
     return run_web(folder)
 
@@ -894,6 +912,39 @@ def _console_available():
         return False
     return not os.path.basename(sys.executable or '').lower().startswith(
         'pythonw')
+
+
+def _prompt_for_replay_folder():
+    """Ask for a replay folder when the default location has none."""
+    if _console_available():
+        print('No Heroes of the Storm replays were found.')
+        try:
+            answer = input('Choose a specific folder? [y/N] ').strip().lower()
+            if answer not in ('y', 'yes'):
+                return None
+            return input('Replay folder: ').strip().strip('"') or None
+        except (EOFError, KeyboardInterrupt):
+            return None
+
+    import tkinter as tk
+    from tkinter import filedialog, messagebox
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes('-topmost', True)
+    try:
+        choose = messagebox.askyesno(
+            'No replays found',
+            'No Heroes of the Storm replays were found.\n\n'
+            'Would you like to choose a specific folder?\n\n'
+            'Yes: choose a folder\nNo: quit StormPeek',
+            icon='warning', parent=root)
+        if not choose:
+            return None
+        return filedialog.askdirectory(
+            parent=root, title='Choose a replay folder',
+            initialdir=default_watch_folder() or os.path.expanduser('~'))
+    finally:
+        root.destroy()
 
 
 def _log_failure():
